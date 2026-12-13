@@ -218,7 +218,7 @@ function reminderMessage(guild, member, rec) {
     dmEmbed(
       Colors.Orange,
       '⏳ Membership Segera Berakhir',
-      `Halo, **${nameOf(member)}**!\n\nMembership **${rec.plan}** kamu akan berakhir ${ts(rec.expiresAt)}.\n\nAgar akses ke **${CFG.community}** tetap berjalan tanpa jeda, perpanjang lewat command **/bayar info** sebelum waktunya. Kami berharap bisa terus bersamamu!\n\n${detail}`
+      `Halo, **${nameOf(member)}**!\n\nMembership **${rec.plan}** kamu akan berakhir ${ts(rec.expiresAt)}.\n\nAgar akses ke **${CFG.community}** tetap berjalan tanpa jeda, perpanjang lewat command **/bayar bukti** sebelum waktunya. Kami berharap bisa terus bersamamu!\n\n${detail}`
     )]
 
   };
@@ -235,7 +235,7 @@ function expiredMessage(guild, member, rec) {
     dmEmbed(
       Colors.DarkGrey,
       '🌙 Membership Telah Berakhir',
-      `Halo, **${nameOf(member)}**!\n\nTerima kasih sudah menjadi bagian dari **${CFG.community}**. Membership **${rec.plan}** kamu telah berakhir dan akses eksklusif kini ditutup.\n\nPintu kami selalu terbuka. Kapan pun kamu ingin kembali, pakai **/bayar info** dan kami siap menyambutmu lagi.\n\n${detail}`
+      `Halo, **${nameOf(member)}**!\n\nTerima kasih sudah menjadi bagian dari **${CFG.community}**. Membership **${rec.plan}** kamu telah berakhir dan akses eksklusif kini ditutup.\n\nPintu kami selalu terbuka. Kapan pun kamu ingin kembali, pakai **/bayar bukti** dan kami siap menyambutmu lagi.\n\n${detail}`
     )]
 
   };
@@ -453,8 +453,7 @@ const DEFAULT_PRICING = {
     { days: 90, price: 270000 },
     { days: 180, price: 480000 },
     { days: 365, price: 900000 }
-  ],
-  info: ''
+  ]
 };
 
 const isPricing = (p) =>
@@ -474,52 +473,21 @@ const offers = () => [
   ...pricing.packages.filter((p) => p.days > 1)
 ].sort((a, b) => a.days - b.days);
 
-function priceEmbed() {
-  const list = offers().map((o) => `> **${o.days} hari** : ${rupiah(o.price)}`).join('\n') || '> Belum ada paket.';
-  const cara = pricing.info || 'Tujuan transfer belum diisi. Hubungi owner.';
-  return new EmbedBuilder()
-    .setColor(Colors.Gold)
-    .setTitle(`💎 Membership ${CFG.community}`)
-    .setDescription(
-      `${list}\n\n**Transfer ke:**\n${cara}\n\n**Setelah transfer:**\nKetik \`/bayar bukti\`, pilih paket, lalu lampirkan foto bukti transfer. Akses aktif setelah owner menyetujui.`
-    );
-}
-
 /* ───────────────────────── Command: /paket (owner) ───────────────────────── */
 
 async function cmdPaket(i) {
-  const sub = i.options.getSubcommand();
-
-  if (sub === 'atur') {
-    const days = i.options.getInteger('hari', true);
-    const price = i.options.getInteger('harga', true);
-    if (days === 1) {
-      pricing.daily = price;
-    } else {
-      const rest = pricing.packages.filter((p) => p.days !== days);
-      if (price > 0) rest.push({ days, price });
-      if (rest.length > 20) return i.reply(ephemeral('❌ Maksimal 20 paket.'));
-      pricing.packages = rest.sort((a, b) => a.days - b.days);
-    }
-    savePricing();
-    return i.reply(ephemeral(price > 0 ? `✅ Paket ${days} hari: ${rupiah(price)}` : `🗑️ Paket ${days} hari dihapus.`));
+  const days = i.options.getInteger('hari', true);
+  const price = i.options.getInteger('harga', true);
+  if (days === 1) {
+    pricing.daily = price;
+  } else {
+    const rest = pricing.packages.filter((p) => p.days !== days);
+    if (price > 0) rest.push({ days, price });
+    if (rest.length > 20) return i.reply(ephemeral('❌ Maksimal 20 paket.'));
+    pricing.packages = rest.sort((a, b) => a.days - b.days);
   }
-
-  if (sub === 'rekening') {
-    // "|" dipakai sebagai pemisah baris karena opsi slash command cuma satu baris
-    pricing.info = i.options.getString('teks', true).split('|').map((x) => x.trim()).filter(Boolean).join('\n');
-    savePricing();
-    return i.reply({ content: '✅ Tujuan transfer disimpan. Begini tampilannya:', embeds: [priceEmbed()], flags: MessageFlags.Ephemeral });
-  }
-
-  if (sub === 'kirim') {
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
-    if (!pricing.info) return i.editReply('❌ Isi dulu tujuan transfer dengan `/paket rekening`.');
-    const channel = await getTextChannel(i.channelId, 'channel ini');
-    await channel.send({ embeds: [priceEmbed()] });
-    return i.editReply('✅ Daftar harga terkirim.');
-  }
-  return undefined;
+  savePricing();
+  return i.reply(ephemeral(price > 0 ? `✅ Paket ${days} hari: ${rupiah(price)}` : `🗑️ Paket ${days} hari dihapus.`));
 }
 
 /* ───────────────────── Pembayaran manual + bukti transfer ───────────────────── */
@@ -610,11 +578,6 @@ async function payBukti(i) {
   }
 }
 
-function cmdBayar(i) {
-  if (i.options.getSubcommand() === 'bukti') return payBukti(i);
-  return i.reply({ embeds: [priceEmbed()], flags: MessageFlags.Ephemeral });
-}
-
 async function grantMembership(userId, days) {
   const guild = await getGuild();
   const member = await guild.members.fetch(userId);
@@ -691,7 +654,14 @@ const DEFAULT_FEEDS = [
 { name: 'The Block', url: 'https://www.theblock.co/rss.xml', lang: 'en' },
 { name: 'Bitcoin Magazine', url: 'https://bitcoinmagazine.com/feed', lang: 'en' },
 { name: 'BeInCrypto', url: 'https://beincrypto.com/feed/', lang: 'en' },
-{ name: 'Bitcoin.com News', url: 'https://news.bitcoin.com/feed/', lang: 'en' }];
+{ name: 'Bitcoin.com News', url: 'https://news.bitcoin.com/feed/', lang: 'en' },
+{ name: 'CryptoSlate', url: 'https://cryptoslate.com/feed/', lang: 'en' },
+{ name: 'Glassnode (OnChain)', url: 'https://insights.glassnode.com/rss/', lang: 'en' },
+{ name: 'Chainalysis (OnChain)', url: 'https://www.chainalysis.com/feed/', lang: 'en' },
+{ name: 'Cointelegraph Hacks', url: 'https://cointelegraph.com/rss/tag/hacks', lang: 'en' },
+{ name: 'The Defiant (DeFi)', url: 'https://thedefiant.io/api/feed', lang: 'en' },
+{ name: 'Protos', url: 'https://protos.com/feed/', lang: 'en' },
+{ name: 'Ethereum Foundation', url: 'https://blog.ethereum.org/en/feed.xml', lang: 'en' }];
 
 
 // Format NEWS_FEEDS: Nama|URL|bahasa, dipisah koma. Bahasa "id" = tidak diterjemahkan.
@@ -939,15 +909,19 @@ const sourceIcon = (link) => {
 };
 
 async function buildNewsMessage(item, { ping = true } = {}) {
-  const asIs = item.lang === 'id';
-  let title;
-  let summary = '';
-  try {
-    title = asIs ? item.title : await translate(item.title, item.lang);
-    if (item.summary) summary = asIs ? item.summary : await translate(item.summary, item.lang);
-  } catch (err) {
-    console.warn(`⚠️ Gagal menerjemahkan berita "${cut(item.title, 50)}": ${explain(err)}`);
-    throw err;
+  let asIs = item.lang === 'id';
+  let title = item.title;
+  let summary = item.summary;
+  if (!asIs) {
+    try {
+      const translated = await translate(item.title, item.lang);
+      summary = item.summary ? await translate(item.summary, item.lang) : '';
+      title = translated;
+    } catch (err) {
+      console.warn(`⚠️ Terjemahan gagal, dikirim dalam bahasa asli: ${explain(err)}`);
+      summary = item.summary;
+      asIs = true;
+    }
   }
 
   const embed = new EmbedBuilder().
@@ -971,6 +945,19 @@ async function getNewsChannel() {
   return channel;
 }
 
+async function checkNewsChannel() {
+  try {
+    const channel = await getNewsChannel();
+    const me = channel.guild.members.me ?? (await channel.guild.members.fetchMe());
+    const perms = channel.permissionsFor(me);
+    const need = { ViewChannel: 'Lihat Channel', SendMessages: 'Kirim Pesan', EmbedLinks: 'Sematkan Link' };
+    const lack = Object.entries(need).filter(([p]) => !perms?.has(PermissionFlagsBits[p])).map(([, n]) => n);
+    console.log(lack.length ? `⚠️ Bot tidak punya izin di channel berita: ${lack.join(', ')}` : '📰 Channel berita OK.');
+  } catch (err) {
+    console.warn(`⚠️ Channel berita bermasalah: ${explain(err)}`);
+  }
+}
+
 // Berita yang sama sering muncul di beberapa sumber dengan judul mirip. Judul dianggap kembar kalau kata-katanya sangat mirip.
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'has', 'have', 'its', 'will', 'new', 'says', 'after', 'amid', 'over', 'into', 'yang', 'dan', 'untuk', 'dari', 'dengan']);
 const titleTokens = (t) => new Set(String(t).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)));
@@ -992,18 +979,17 @@ async function newsCycle() {
   newsRunning = true;
   try {
     const items = await fetchNews(); // terbaru dulu
-    if (!items.length) return;
+    if (!items.length) {
+      console.warn('⚠️ Tidak ada sumber berita yang bisa dibaca. Cek internet HP.');
+      return;
+    }
 
-    // Putaran pertama: cukup catat berita yang sudah ada, supaya channel tidak dibanjiri berita lama
+    // Putaran pertama: sisakan 3 berita terbaru untuk langsung dikirim, sisanya cukup dicatat
     if (!newsState.seeded) {
-      for (const it of items) {
-        newsSeen.add(it.id);
-        rememberTitle(it.title);
-      }
+      const recent = items.filter((it) => Date.now() - it.time <= NEWS_MAX_AGE_MS).slice(0, 3);
+      for (const it of items) if (!recent.includes(it)) newsSeen.add(it.id);
       newsState.seeded = true;
       saveNews();
-      console.log(`📰 ${items.length} berita lama dicatat. Berita baru akan dikirim otomatis.`);
-      return;
     }
 
     const unseen = items.filter((it) => !newsSeen.has(it.id));
@@ -1036,6 +1022,7 @@ async function newsCycle() {
         newsSeen.add(it.id);
         rememberTitle(it.title);
         saveNews();
+        console.log(`📰 Terkirim (${it.source}): ${cut(it.title, 60)}`);
       } catch (err) {
         console.warn(`⚠️ Berita "${cut(it.title, 50)}" belum terkirim, dicoba lagi di putaran berikutnya: ${explain(err)}`);
       }
@@ -1177,7 +1164,7 @@ async function cmdRestore(i) {
 
   if (isPricing(data)) {
     keepOld(PRICING_FILE);
-    pricing = { daily: data.daily, packages: data.packages, info: typeof data.info === 'string' ? data.info : pricing.info };
+    pricing = { daily: data.daily, packages: data.packages };
     savePricing();
     return i.editReply(`✅ Harga paket dipulihkan (${offers().length} pilihan).`);
   }
@@ -1210,17 +1197,13 @@ async function scheduleTick() {
 
 const commands = [
   new SlashCommandBuilder().setName('bayar').setDescription('Beli atau perpanjang membership')
-    .addSubcommand((s) => s.setName('info').setDescription('Lihat harga dan tujuan transfer'))
     .addSubcommand((s) => s.setName('bukti').setDescription('Kirim bukti transfer')
       .addIntegerOption((o) => o.setName('paket').setDescription('Paket yang dibayar').setRequired(true).setAutocomplete(true))
       .addAttachmentOption((o) => o.setName('bukti').setDescription('Foto bukti transfer').setRequired(true))),
   new SlashCommandBuilder().setName('paket').setDescription('Atur harga membership (owner)')
     .addSubcommand((s) => s.setName('atur').setDescription('Tambah, ubah, atau hapus paket')
       .addIntegerOption((o) => o.setName('hari').setDescription('Durasi dalam hari (1 = harian)').setRequired(true).setMinValue(1).setMaxValue(3650))
-      .addIntegerOption((o) => o.setName('harga').setDescription('Harga rupiah, 0 = hapus').setRequired(true).setMinValue(0).setMaxValue(1_000_000_000)))
-    .addSubcommand((s) => s.setName('rekening').setDescription('Isi tujuan transfer')
-      .addStringOption((o) => o.setName('teks').setDescription('Contoh: DANA 08xx a.n. Budi | BCA 123 a.n. Budi').setRequired(true).setMaxLength(500)))
-    .addSubcommand((s) => s.setName('kirim').setDescription('Kirim daftar harga ke channel ini')),
+      .addIntegerOption((o) => o.setName('harga').setDescription('Harga rupiah, 0 = hapus').setRequired(true).setMinValue(0).setMaxValue(1_000_000_000))),
   new SlashCommandBuilder().setName('member').setDescription('Kelola membership')
     .addSubcommand((s) => s.setName('tambah').setDescription('Aktifkan atau perpanjang membership')
       .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))
@@ -1239,7 +1222,7 @@ const commands = [
 ];
 
 const HANDLERS = {
-  bayar: cmdBayar,
+  bayar: payBukti,
   paket: cmdPaket,
   member: memberRouter,
   berita: cmdBerita,
@@ -1324,6 +1307,7 @@ client.once(Events.ClientReady, async (c) => {
 
   if (CFG.newsChannelId) {
     console.log(`📰 Berita otomatis aktif (cek tiap ${NEWS_INTERVAL_MS / 60_000} menit, maks ${NEWS_MAX_PER_CYCLE} berita per cek).`);
+    await checkNewsChannel();
     setInterval(newsCycle, NEWS_INTERVAL_MS);
     newsCycle();
   } else {
