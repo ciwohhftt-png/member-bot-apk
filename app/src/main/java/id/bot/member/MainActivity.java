@@ -52,13 +52,25 @@ public class MainActivity extends Activity {
   private final Runnable refresh = new Runnable() {
     public void run() {
       String t = read(new File(getFilesDir(), "bot.log"));
-      log.setText(t.length() > 4000 ? t.substring(t.length() - 4000) : t);
+      log.setText(exitInfo() + (t.length() > 4000 ? t.substring(t.length() - 4000) : t));
       handler.postDelayed(this, 2000);
     }
   };
 
   @Override protected void onResume() { super.onResume(); handler.post(refresh); }
   @Override protected void onPause() { super.onPause(); handler.removeCallbacks(refresh); }
+
+  // Catatan Android soal kenapa proses bot terakhir mati (Android 11 ke atas)
+  private String exitInfo() {
+    if (Build.VERSION.SDK_INT < 30) return "";
+    for (android.app.ApplicationExitInfo i : getSystemService(android.app.ActivityManager.class)
+        .getHistoricalProcessExitReasons(null, 0, 10)) {
+      if (i.getProcessName().endsWith(":bot"))
+        return "Terakhir mati: alasan=" + i.getReason() + " status=" + i.getStatus() + " " + i.getDescription()
+            + " (" + new java.util.Date(i.getTimestamp()) + ")\n\n";
+    }
+    return "";
+  }
 
   private File envFile() { return new File(getFilesDir(), "bot/.env"); }
 

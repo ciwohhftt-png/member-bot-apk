@@ -7,7 +7,6 @@ import java.io.*;
 import java.util.zip.*;
 
 public class BotService extends Service {
-  static { System.loadLibrary("c++_shared"); System.loadLibrary("node"); System.loadLibrary("botnode"); }
   static native int startNode(String script, String log, String home);
   private boolean started;
   private PowerManager.WakeLock lock;
@@ -25,15 +24,28 @@ public class BotService extends Service {
       lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bot:run");
       lock.acquire();
       new Thread(null, () -> {
+        File log = new File(getFilesDir(), "bot.log");
+        log.delete();
         try {
+          note(log, "1. Ekstrak file bot...");
           File dir = new File(getFilesDir(), "bot");
           unzip(dir);
-          startNode(new File(dir, "main.js").getPath(), new File(getFilesDir(), "bot.log").getPath(), getFilesDir().getPath());
-        } catch (Exception e) { android.util.Log.e("bot", "gagal", e); }
+          note(log, "2. Muat mesin Node...");
+          System.loadLibrary("c++_shared");
+          System.loadLibrary("node");
+          System.loadLibrary("botnode");
+          note(log, "3. Jalankan bot...");
+          int code = startNode(new File(dir, "main.js").getPath(), log.getPath(), getFilesDir().getPath());
+          note(log, "Node berhenti, kode " + code);
+        } catch (Throwable e) { note(log, "ERROR: " + android.util.Log.getStackTraceString(e)); }
         stopSelf();
       }, "node", 8L * 1024 * 1024).start();
     }
     return START_STICKY;
+  }
+
+  private static void note(File f, String text) {
+    try (FileWriter w = new FileWriter(f, true)) { w.write(text + "\n"); } catch (IOException ignored) {}
   }
 
   // Menimpa kode saja; data/ dan .env tidak ada di zip, jadi tetap aman
