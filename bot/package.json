@@ -1,0 +1,17 @@
+{
+  "name": "crypto-member-bot",
+  "version": "1.0.0",
+  "description": "Bot Discord khusus owner untuk kelola membership & tools crypto. Jalan di Termux.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.5"
+  },
+  "license": "MIT"
+}

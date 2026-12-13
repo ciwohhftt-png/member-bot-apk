@@ -1,0 +1,8 @@
+.env
+data/
+node_modules/
+build/
+.gradle/
+*.log
+app/libnode/
+app/src/main/assets/project.zip
