@@ -17,6 +17,8 @@ jobs:
         run: |
           cd bot
           npm ci --omit=dev --ignore-scripts
+          npm install --prefix ../tools --no-save @babel/core@7.25.2 @babel/plugin-transform-unicode-property-regex@7.24.7
+          NODE_PATH=../tools/node_modules node ../tools/fix-regex.js .
           mkdir -p ../app/src/main/assets
           zip -qr ../app/src/main/assets/project.zip .
       - run: gradle assembleDebug --no-daemon
