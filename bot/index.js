@@ -10,6 +10,7 @@
 require('dotenv').config({ path: require('node:path').join(__dirname, '.env') });
 const fs = require('node:fs');
 const path = require('node:path');
+const web = require('./web.js');
 const {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -1195,6 +1196,32 @@ async function scheduleTick() {
 
 /* ───────────────────────── Daftar command ───────────────────────── */
 
+/* ───────────────────────── Browser (web) ───────────────────────── */
+
+async function cmdWeb(i) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = i.options.getSubcommand();
+  if (sub === 'cari') {
+    const kata = i.options.getString('kata', true);
+    const hasil = await web.cari(kata);
+    if (!hasil.length) return i.editReply('Tidak ada hasil (atau pencarian diblokir). Coba kata lain.');
+    const desc = hasil.map((h, n) => `**${n + 1}. ${h.judul.slice(0, 100)}**\n${h.url}`).join('\n\n').slice(0, 3900);
+    return i.editReply({ embeds: [new EmbedBuilder().setTitle(`🔎 ${kata}`.slice(0, 250)).setDescription(desc).setColor(Colors.Blue)] });
+  }
+  let url = i.options.getString('url', true).trim();
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  const d = await web.bukaHalaman(url);
+  const teks = web.bersih(d.text);
+  const embed = new EmbedBuilder()
+    .setTitle((d.title || url).slice(0, 250))
+    .setDescription((teks.slice(0, 3500) || '(halaman tanpa teks)') + (teks.length > 3500 ? '\n…(lengkapnya di file)' : ''))
+    .setColor(Colors.Blue);
+  if (/^https?:\/\//.test(d.url || '')) embed.setURL(d.url);
+  const payload = { embeds: [embed] };
+  if (teks.length > 3500) payload.files = [new AttachmentBuilder(Buffer.from(teks.slice(0, 200_000), 'utf8'), { name: 'halaman.txt' })];
+  return i.editReply(payload);
+}
+
 const commands = [
   new SlashCommandBuilder().setName('bayar').setDescription('Beli atau perpanjang membership')
     .addSubcommand((s) => s.setName('bukti').setDescription('Kirim bukti transfer')
@@ -1216,6 +1243,11 @@ const commands = [
     .addSubcommand((s) => s.setName('list').setDescription('Daftar member aktif')),
   new SlashCommandBuilder().setName('berita').setDescription('Kirim berita crypto terbaru ke channel berita sekarang')
     .addIntegerOption((o) => o.setName('jumlah').setDescription('1-5 (default 1)').setMinValue(1).setMaxValue(5)),
+  new SlashCommandBuilder().setName('web').setDescription('Browser di aplikasi: buka web / cari info (khusus owner)')
+    .addSubcommand((s) => s.setName('buka').setDescription('Buka halaman dan ambil teksnya')
+      .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://coinmarketcap.com').setRequired(true).setMaxLength(500)))
+    .addSubcommand((s) => s.setName('cari').setDescription('Cari di internet')
+      .addStringOption((o) => o.setName('kata').setDescription('Kata kunci').setRequired(true).setMaxLength(200))),
   new SlashCommandBuilder().setName('backup').setDescription('Kirim backup data sekarang (khusus owner)'),
   new SlashCommandBuilder().setName('restore').setDescription('Pulihkan data dari file backup (khusus owner)')
     .addAttachmentOption((o) => o.setName('file').setDescription('File members-....json atau pricing-....json').setRequired(true))
@@ -1226,6 +1258,7 @@ const HANDLERS = {
   paket: cmdPaket,
   member: memberRouter,
   berita: cmdBerita,
+  web: cmdWeb,
   backup: cmdBackup,
   restore: cmdRestore
 };
@@ -1239,7 +1272,7 @@ async function registerCommands() {
 /* ───────────────────────── Event handler ───────────────────────── */
 
 const PUBLIC = new Set(['bayar']); // boleh dipakai siapa saja di server
-const OWNER_ONLY = new Set(['paket', 'backup', 'restore']);
+const OWNER_ONLY = new Set(['paket', 'backup', 'restore', 'web']);
 
 function isAllowed(i) {
   if (i.user.id === CFG.ownerId) return true;

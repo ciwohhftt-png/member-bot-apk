@@ -3,6 +3,7 @@ package id.bot.member;
 import android.app.*;
 import android.content.Intent;
 import android.os.*;
+import android.webkit.WebView;
 import java.io.*;
 import java.util.zip.*;
 
@@ -10,6 +11,11 @@ public class BotService extends Service {
   static native int startNode(String script, String log, String home);
   private boolean started;
   private PowerManager.WakeLock lock;
+
+  @Override public void onCreate() {
+    super.onCreate();
+    try { WebView.setDataDirectorySuffix("bot"); } catch (Throwable ignored) {} // proses :bot beda folder data WebView
+  }
 
   @Override public int onStartCommand(Intent i, int flags, int id) {
     if (Build.VERSION.SDK_INT >= 26)
@@ -34,6 +40,8 @@ public class BotService extends Service {
           System.loadLibrary("c++_shared");
           System.loadLibrary("node");
           System.loadLibrary("botnode");
+          try { new WebBridge(this, getFilesDir()).start(); note(log, "3a. Jembatan browser siap"); }
+          catch (Throwable e) { note(log, "Jembatan browser GAGAL: " + e); }
           note(log, "3. Jalankan bot...");
           int code = startNode(new File(dir, "main.js").getPath(), log.getPath(), getFilesDir().getPath());
           note(log, "Node berhenti, kode " + code);
