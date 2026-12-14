@@ -99,16 +99,19 @@ class WebBridge {
       if (!shot && !"/open".equals(u.getPath())) return err("Tidak dikenal");
       String url = null;
       long wait = 2000;
+      int cropY = 0, cropH = 1500;
       for (String kv : u.getRawQuery().split("&")) {
         int i = kv.indexOf('=');
         if (i < 0) continue;
         String k = kv.substring(0, i), v = URLDecoder.decode(kv.substring(i + 1), "UTF-8");
         if (k.equals("url")) url = v;
         if (k.equals("wait")) wait = Math.max(0, Math.min(10000, Long.parseLong(v)));
+        if (k.equals("y")) cropY = Math.max(0, Math.min(2000, Integer.parseInt(v)));
+        if (k.equals("h")) cropH = Math.max(200, Math.min(2400, Integer.parseInt(v)));
       }
       String bad = checkUrl(url);
       if (bad != null) return err(bad);
-      return shot ? shotPage(url, wait) : openPage(url, wait);
+      return shot ? shotPage(url, wait, cropY, cropH) : openPage(url, wait);
     } catch (Throwable e) {
       return err("Permintaan rusak: " + e.getMessage());
     }
@@ -178,10 +181,11 @@ class WebBridge {
   }
 
   // Screenshot halaman (mis. CoinGlass) → files/shots/shot.png. Gagal kalau hasilnya kosong.
-  private JSONObject shotPage(final String url, final long waitMs) throws Exception {
+  private JSONObject shotPage(final String url, final long waitMs, final int cropY, final int cropH) throws Exception {
     if (!one.tryAcquire(60, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
     try {
-      final int w = 1280, h = 900;
+      final int w = 1280, vh = 2400; // layar virtual tinggi supaya chart ikut termuat, lalu dipotong
+      final int cy = Math.min(cropY, vh - 200), ch = Math.min(cropH, vh - cy);
       final String[] fail = new String[1];
       final File dir = new File(info.getParentFile(), "shots");
       dir.mkdirs();
@@ -192,8 +196,8 @@ class WebBridge {
         try {
           ensureWeb();
           web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-          web.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
-          web.layout(0, 0, w, h);
+          web.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(vh, View.MeasureSpec.EXACTLY));
+          web.layout(0, 0, w, vh);
           web.setWebViewClient(new WebViewClient() {
             boolean fired;
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -203,12 +207,17 @@ class WebBridge {
             @Override public void onPageFinished(WebView v, String u) {
               if (fired || "about:blank".equals(u)) return;
               fired = true;
+              // Tutup banner cookie (tombol "Accept") sebelum difoto
+              v.evaluateJavascript("(function(){var b=[].slice.call(document.querySelectorAll('button,a'));"
+                  + "for(var i=0;i<b.length;i++){if(/^(accept|accept all|allow all|agree|got it|i agree)$/i.test((b[i].innerText||'').trim())){b[i].click();break;}}})()", null);
               ui.postDelayed(() -> {
                 try {
-                  Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                  v.draw(new Canvas(bmp));
+                  Bitmap full = Bitmap.createBitmap(w, vh, Bitmap.Config.ARGB_8888);
+                  v.draw(new Canvas(full));
+                  Bitmap bmp = Bitmap.createBitmap(full, 0, cy, w, ch);
+                  full.recycle();
                   java.util.HashSet<Integer> colors = new java.util.HashSet<>();
-                  for (int y = 0; y < h; y += 30) for (int x = 0; x < w; x += 30) colors.add(bmp.getPixel(x, y));
+                  for (int y = 0; y < ch; y += 30) for (int x = 0; x < w; x += 30) colors.add(bmp.getPixel(x, y));
                   if (colors.size() < 6) fail[0] = "Hasil screenshot kosong (halaman belum tampil atau diblok)";
                   else try (OutputStream o = new FileOutputStream(png)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, o); }
                   bmp.recycle();

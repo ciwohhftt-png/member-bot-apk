@@ -170,14 +170,17 @@ function create(opts) {
     minVol: num(env.SCREENER_MIN_VOL_USDT, 30_000_000),
     maxPerCycle: num(env.SCREENER_MAX_POST, 3),
     maxSymbols: num(env.SCREENER_MAX_SYMBOLS, 40),
-    coinglass: String(env.SCREENER_COINGLASS || 'true').toLowerCase() !== 'false'
+    shotY: num(env.SCREENER_SHOT_Y, 0),
+    shotH: num(env.SCREENER_SHOT_H, 1500),
+    geminiFilter: String(env.GEMINI_FILTER || 'false').toLowerCase() === 'true'
   };
   const STATE = path.join(opts.dataDir, 'screener.json');
   let state = { enabled: true, posted: {} };
   try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch { /* baru */ }
   const save = () => { fs.mkdirSync(opts.dataDir, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(state)); };
 
-  const stat = { running: false, lastRun: 0, lastScan: 0, lastErr: '', cycles: 0, posted: 0, lastTop: [] };
+  const brain = opts.brain || { active: false };
+  const stat = { skipped: [], running: false, lastRun: 0, lastScan: 0, lastErr: '', cycles: 0, posted: 0, lastTop: [] };
 
   async function scanOnce({ post = true } = {}) {
     const tick = await getJson(`${FAPI}/fapi/v1/ticker/24hr`);
@@ -222,7 +225,15 @@ function create(opts) {
       const key = `${f.sym}|${f.tf}|${f.a.dir}`;
       if (state.posted[key] === f.a.openTime) continue; // sudah dikirim untuk candle ini
       state.posted[key] = f.a.openTime;
-      try { await opts.send(await buildMessage(f)); sent++; stat.posted++; }
+      let ai = null;
+      if (brain.active) {
+        try { ai = await brain.nilai(factsOf(f)); } catch (e) { stat.lastErr = `Gemini: ${e.message}`; }
+        if (ai && ai.verdict === 'SKIP' && CFG.geminiFilter) {
+          stat.skipped.unshift(`${f.sym} ${f.a.dir}: ${ai.alasan}`.slice(0, 160)); stat.skipped.length = Math.min(stat.skipped.length, 5);
+          continue;
+        }
+      }
+      try { await opts.send(await buildMessage(f, ai)); sent++; stat.posted++; }
       catch (e) { delete state.posted[key]; stat.lastErr = `Kirim gagal: ${e.message}`; }
     }
     const cut = Date.now() - 3 * 86_400_000; // rapikan catatan lama
@@ -231,12 +242,22 @@ function create(opts) {
     return { scanned: found.length, sent, top: found.slice(0, 5) };
   }
 
-  async function buildMessage(f) {
+  // Ringkasan fakta untuk Gemini (tanpa candle mentah)
+  function factsOf(f) {
     const { a } = f;
-    const png = renderChart({
-      symbol: f.sym, tf: f.tf, candles: f.candles, emas: a.emas,
-      label: `${a.dir} SKOR ${a.score.toFixed(1)}  RSI ${a.rsi.toFixed(0)}${f.oiChg != null ? `  OI ${f.oiChg >= 0 ? '+' : ''}${f.oiChg.toFixed(1)}%` : ''}`
-    });
+    return {
+      koin: f.sym, timeframe: f.tf, arah_kandidat: a.dir, skor: +a.score.toFixed(1), harga: a.price,
+      perubahan_24j_persen: +f.chg24.toFixed(2), volume_24j_usdt: Math.round(f.vol24),
+      rsi14: +a.rsi.toFixed(1), stoch_k: +a.stochK.toFixed(1), volume_vs_rata2: +a.volRatio.toFixed(2),
+      oi_24j_persen: f.oiChg == null ? null : +f.oiChg.toFixed(1), funding_persen: f.funding == null ? null : +(f.funding * 100).toFixed(4),
+      jarak_ke_ema50_persen: +(((a.price - a.emas[50][f.candles.length - 1]) / a.emas[50][f.candles.length - 1]) * 100).toFixed(2),
+      jarak_ke_ema200_persen: +(((a.price - a.emas[200][f.candles.length - 1]) / a.emas[200][f.candles.length - 1]) * 100).toFixed(2),
+      alasan_sistem: a.why
+    };
+  }
+
+  async function buildMessage(f, ai) {
+    const { a } = f;
     const long = a.dir === 'LONG';
     const lines = [
       `**Arah kandidat:** ${long ? '🟢 LONG' : '🔴 SHORT'}  •  **Skor:** ${a.score.toFixed(1)}`,
@@ -244,22 +265,25 @@ function create(opts) {
       `**RSI:** ${a.rsi.toFixed(0)}  •  **Stoch K:** ${a.stochK.toFixed(0)}  •  **Vol:** ${a.volRatio.toFixed(1)}x`,
       `**OI 24j:** ${f.oiChg == null ? 'n/a' : (f.oiChg >= 0 ? '+' : '') + f.oiChg.toFixed(1) + '%'}  •  **Funding:** ${f.funding == null ? 'n/a' : (f.funding * 100).toFixed(3) + '%'}`,
       '', '**Alasan:**', ...a.why.map((w) => `• ${w}`),
+      ...(ai ? ['', `**🧠 Gemini: ${ai.verdict === 'PANTAU' ? '✅ PANTAU' : '⚠️ SKIP'}**`, ai.alasan, ai.risiko ? `_Risiko: ${ai.risiko}_` : ''] : []),
       '', '-# Bukan sinyal. Ini alat bantu cari kandidat; validasi TA, SNR/SND, dan manajemen risiko sendiri.'
     ];
+    const base = f.sym.replace(/USDT$/, '').replace(/^1000/, '');
     const embeds = [{
       title: `${f.sym} • ${f.tf.toUpperCase()} • ${long ? 'LONG' : 'SHORT'} kandidat`,
+      url: `https://www.coinglass.com/currencies/${base}`,
       description: lines.join('\n').slice(0, 4000),
-      color: long ? 0x26a69a : 0xef5350,
-      image: { url: 'attachment://chart.png' }
+      color: long ? 0x26a69a : 0xef5350
     }];
-    const files = [{ attachment: png, name: 'chart.png' }];
-    if (CFG.coinglass) { // screenshot CoinGlass lewat browser aplikasi; kalau gagal, chart sendiri saja
-      try {
-        const base = f.sym.replace(/USDT$/, '').replace(/^1000/, '');
-        const shot = await web.foto(`https://www.coinglass.com/currencies/${base}`);
-        files.push({ attachment: shot, name: 'coinglass.png' });
-        embeds.push({ title: `CoinGlass • ${base}`, url: `https://www.coinglass.com/currencies/${base}`, color: embeds[0].color, image: { url: 'attachment://coinglass.png' } });
-      } catch (e) { stat.lastErr = `CoinGlass: ${e.message}`; }
+    const files = [];
+    try { // gambar utama: screenshot CoinGlass lewat browser aplikasi
+      const shot = await web.foto(`https://www.coinglass.com/currencies/${base}`, { y: CFG.shotY, h: CFG.shotH });
+      files.push({ attachment: shot, name: 'coinglass.png' });
+      embeds[0].image = { url: 'attachment://coinglass.png' };
+    } catch (e) { // cadangan: chart buatan sendiri supaya pesan tetap ada gambarnya
+      stat.lastErr = `CoinGlass: ${e.message}`;
+      files.push({ attachment: renderChart({ symbol: f.sym, tf: f.tf, candles: f.candles, emas: a.emas, label: `${a.dir} SKOR ${a.score.toFixed(1)}` }), name: 'chart.png' });
+      embeds[0].image = { url: 'attachment://chart.png' };
     }
     return { embeds, files, allowedMentions: { parse: [] } };
   }

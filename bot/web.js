@@ -21,9 +21,9 @@ async function bukaHalaman(url, waitMs = 2000) {
 }
 
 // Screenshot halaman → Buffer PNG
-async function foto(url, waitMs = 7000) {
+async function foto(url, { wait = 8000, y = 0, h = 1500 } = {}) {
   const { port, key } = info();
-  const res = await fetch(`http://127.0.0.1:${port}/shot?url=${encodeURIComponent(url)}&wait=${waitMs}`, {
+  const res = await fetch(`http://127.0.0.1:${port}/shot?url=${encodeURIComponent(url)}&wait=${wait}&y=${y}&h=${h}`, {
     headers: { 'x-key': key },
     signal: AbortSignal.timeout(70_000)
   });
