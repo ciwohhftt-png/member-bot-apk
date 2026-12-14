@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     startButton = button(root, "▶  Simpan & Jalankan", GREEN, this::onStartClick);
     stopButton = button(root, "■  Stop", RED, this::onStopClick);
     batteryButton = button(root, "Izinkan jalan tanpa batas baterai", GREY, this::onBatteryClick);
-    button(root, "🌐  Buka Browser", GREY, () -> startActivity(new Intent(this, BrowserActivity.class)));
+    button(root, "🌐  Buka Browser (login dipakai bot)", GREY, () -> startActivity(new Intent(this, BrowserActivity.class)));
 
     log = new TextView(this);
     log.setTextIsSelectable(true);

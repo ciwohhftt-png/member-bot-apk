@@ -1264,7 +1264,7 @@ async function cmdWeb(i) {
     const cari = i.options.getString('cari');
     const klik = (i.options.getString('klik') || '').split(',').map((x) => x.trim()).filter(Boolean);
     const r = sites.custom(u, { anchor: cari || '', clicks: klik });
-    const png = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: i.options.getInteger('y') ?? 0, h: i.options.getInteger('tinggi') ?? 1500 });
+    const png = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: i.options.getInteger('y') ?? 0, h: i.options.getInteger('tinggi') ?? 1080 });
     return i.editReply({ content: `📸 ${u}`.slice(0, 1900), files: [new AttachmentBuilder(png, { name: 'halaman.png' })] });
   }
   if (sub === 'cari') {
@@ -1328,7 +1328,7 @@ const commands = [
       .addStringOption((o) => o.setName('cari').setDescription('Judul bagian yang difoto, contoh: Price Chart (otomatis potong sampai grafiknya)').setMaxLength(80))
       .addStringOption((o) => o.setName('klik').setDescription('Tombol yang diklik dulu, pisah koma, contoh: 7D,Futures').setMaxLength(100))
       .addIntegerOption((o) => o.setName('y').setDescription('Mulai dari piksel ke-berapa dari atas (default 0)').setMinValue(0).setMaxValue(2000))
-      .addIntegerOption((o) => o.setName('tinggi').setDescription('Tinggi potongan, 200-2400 (default 1500)').setMinValue(200).setMaxValue(2400)))
+      .addIntegerOption((o) => o.setName('tinggi').setDescription('Tinggi potongan, 200-2160 (default 1080 = layar laptop)').setMinValue(200).setMaxValue(2160)))
     .addSubcommand((s) => s.setName('cari').setDescription('Cari di internet')
       .addStringOption((o) => o.setName('kata').setDescription('Kata kunci').setRequired(true).setMaxLength(200))),
   new SlashCommandBuilder().setName('backup').setDescription('Kirim backup data sekarang (khusus owner)'),

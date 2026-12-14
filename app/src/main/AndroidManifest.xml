@@ -12,7 +12,7 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <activity android:name=".BrowserActivity" android:exported="false"/>
+    <activity android:name=".BrowserActivity" android:exported="false" android:process=":bot"/>
     <service android:name=".BotService" android:process=":bot" android:exported="false"/>
   </application>
 </manifest>

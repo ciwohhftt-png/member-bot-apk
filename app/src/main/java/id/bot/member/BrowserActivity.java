@@ -18,6 +18,8 @@ public class BrowserActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    // Jalan di proses :bot, folder data WebView sama dengan browser bot → login di sini dipakai bot juga
+    try { WebView.setDataDirectorySuffix("bot"); } catch (Throwable ignored) {}
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
 
@@ -70,6 +72,11 @@ public class BrowserActivity extends Activity {
     else url = "https://" + t;
     ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(bar.getWindowToken(), 0);
     web.loadUrl(url);
+  }
+
+  @Override protected void onPause() {
+    CookieManager.getInstance().flush(); // simpan login ke disk
+    super.onPause();
   }
 
   @Override public void onBackPressed() {

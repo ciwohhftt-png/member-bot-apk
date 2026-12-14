@@ -21,7 +21,7 @@ async function bukaHalaman(url, waitMs = 2000) {
 }
 
 // Screenshot halaman → Buffer PNG
-async function foto(url, { wait = 8000, y = 0, h = 1500, pre = '', clip = '' } = {}) {
+async function foto(url, { wait = 8000, y = 0, h = 1080, pre = '', clip = '' } = {}) {
   const { port, key } = info();
   const res = await fetch(`http://127.0.0.1:${port}/shot?url=${encodeURIComponent(url)}&wait=${wait}&y=${y}&h=${h}&pre=${encodeURIComponent(pre)}&clip=${encodeURIComponent(clip)}`, {
     headers: { 'x-key': key },

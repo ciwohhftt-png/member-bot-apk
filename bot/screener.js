@@ -277,7 +277,7 @@ function create(opts) {
     const files = [];
     try { // gambar utama: screenshot CoinGlass lewat browser aplikasi
       const r = sites.coinglassChart(base, { range: CFG.cgRange });
-      const shot = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: 0, h: 1500 });
+      const shot = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: 0, h: 1080 });
       files.push({ attachment: shot, name: 'coinglass.png' });
       embeds[0].image = { url: 'attachment://coinglass.png' };
     } catch (e) { // cadangan: chart buatan sendiri supaya pesan tetap ada gambarnya

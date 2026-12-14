@@ -99,7 +99,7 @@ class WebBridge {
       if (!shot && !"/open".equals(u.getPath())) return err("Tidak dikenal");
       String url = null;
       long wait = 2000;
-      int cropY = 0, cropH = 1500;
+      int cropY = 0, cropH = 1080;
       String pre = "", clipJs = "";
       for (String kv : u.getRawQuery().split("&")) {
         int i = kv.indexOf('=');
@@ -189,7 +189,7 @@ class WebBridge {
                               final String pre, final String clipJs) throws Exception {
     if (!one.tryAcquire(80, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
     try {
-      final int w = 1280, vh = 2400; // layar virtual tinggi supaya chart ikut termuat
+      final int w = 1920, vh = 2160; // layar virtual ukuran laptop (Full HD lebar), tinggi supaya chart ikut termuat
       final String[] fail = new String[1];
       final File dir = new File(info.getParentFile(), "shots");
       dir.mkdirs();
