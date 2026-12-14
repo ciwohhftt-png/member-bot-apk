@@ -1268,7 +1268,11 @@ async function cmdRiset(i) {
     files.push(new AttachmentBuilder(await web.foto(c.url, { pre: c.pre, clip: c.clip }), { name: 'coinglass.png' }));
     embed.setImage('attachment://coinglass.png');
   } catch (e) { console.warn('Foto CoinGlass gagal:', e.message); }
-  const catatan = r.cg ? '' : '⚠️ Halaman CoinGlass gagal dibaca, pakai sumber lain.\n';
+  if (r.llama) {
+    try { files.push(new AttachmentBuilder(await web.foto(r.llama, { wait: 9000, h: 1080 }), { name: 'defillama.png' })); }
+    catch (e) { console.warn('Foto DefiLlama gagal:', e.message); }
+  }
+  const catatan = `Terbaca: ${r.terbaca.join(', ') || '-'}\nGagal/tidak ada: ${r.gagal.join(', ') || '-'}\n`;
   return i.editReply({ content: (catatan + r.sumber.join('\n')).slice(0, 1900), embeds: [embed], files, allowedMentions: { parse: [] } });
 }
 
