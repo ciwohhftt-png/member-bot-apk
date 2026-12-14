@@ -1,10 +1,12 @@
 {
   "name": "crypto-member-bot",
-  "version": "1.0.0",
+  "version": "30.0.0",
   "description": "Bot Discord khusus owner untuk kelola membership & tools crypto. Jalan di Termux.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "start:loop": "bash start.sh",
+    "test": "node --test tests/*.test.js"
   },
   "engines": {
     "node": ">=18"
