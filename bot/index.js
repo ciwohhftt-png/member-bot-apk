@@ -14,6 +14,7 @@ const web = require('./web.js');
 const screenerLib = require('./screener.js');
 const otakLib = require('./otak.js');
 const sites = require('./sites.js');
+const { riset } = require('./riset.js');
 const {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -1253,6 +1254,24 @@ async function cmdScreener(i) {
   ].filter(Boolean).join('\n'));
 }
 
+async function cmdRiset(i) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const r = await riset(i.options.getString('koin', true), { env, aturan: otak.rules() });
+  const embed = new EmbedBuilder()
+    .setTitle(`🔬 Riset ${r.nama} (${r.sym})`.slice(0, 250))
+    .setDescription(r.teks.slice(0, 4000))
+    .setColor(Colors.Blue)
+    .setFooter({ text: 'Bukan sinyal • cek sumbernya sendiri' });
+  const files = [];
+  try { // foto chart CoinGlass ikut ditempel
+    const c = sites.coinglassChart(r.sym);
+    files.push(new AttachmentBuilder(await web.foto(c.url, { pre: c.pre, clip: c.clip }), { name: 'coinglass.png' }));
+    embed.setImage('attachment://coinglass.png');
+  } catch (e) { console.warn('Foto CoinGlass gagal:', e.message); }
+  const catatan = r.cg ? '' : '⚠️ Halaman CoinGlass gagal dibaca, pakai sumber lain.\n';
+  return i.editReply({ content: (catatan + r.sumber.join('\n')).slice(0, 1900), embeds: [embed], files, allowedMentions: { parse: [] } });
+}
+
 /* ───────────────────────── Browser (web) ───────────────────────── */
 
 async function cmdWeb(i) {
@@ -1314,6 +1333,8 @@ const commands = [
     .addSubcommand((s) => s.setName('scan').setDescription('Pindai sekarang, tampilkan 5 teratas (tidak dikirim ke channel)'))
     .addSubcommand((s) => s.setName('on').setDescription('Nyalakan screener'))
     .addSubcommand((s) => s.setName('off').setDescription('Jeda screener')),
+  new SlashCommandBuilder().setName('riset').setDescription('Riset koin: baca berita & data (khusus owner)')
+    .addStringOption((o) => o.setName('koin').setDescription('Simbol, contoh: SOL').setRequired(true).setMaxLength(20)),
   new SlashCommandBuilder().setName('otak').setDescription('Ajari otak Gemini (khusus owner)')
     .addSubcommand((s) => s.setName('ajar').setDescription('Tambah aturan/pelajaran baru')
       .addStringOption((o) => o.setName('aturan').setDescription('Contoh: Jangan LONG kalau funding di atas 0.05%').setRequired(true).setMaxLength(500)))
@@ -1342,6 +1363,7 @@ const HANDLERS = {
   member: memberRouter,
   berita: cmdBerita,
   web: cmdWeb,
+  riset: cmdRiset,
   screener: cmdScreener,
   otak: cmdOtak,
   backup: cmdBackup,
@@ -1357,7 +1379,7 @@ async function registerCommands() {
 /* ───────────────────────── Event handler ───────────────────────── */
 
 const PUBLIC = new Set(['bayar']); // boleh dipakai siapa saja di server
-const OWNER_ONLY = new Set(['paket', 'backup', 'restore', 'web', 'screener', 'otak']);
+const OWNER_ONLY = new Set(['paket', 'backup', 'restore', 'web', 'screener', 'otak', 'riset']);
 
 function isAllowed(i) {
   if (i.user.id === CFG.ownerId) return true;

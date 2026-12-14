@@ -29,7 +29,9 @@ async function foto(url, { wait = 8000, y = 0, h = 1080, pre = '', clip = '' } =
   });
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || 'Gagal screenshot.');
-  return fs.readFileSync(data.file);
+  const gambar = fs.readFileSync(data.file);
+  fs.rmSync(data.file, { force: true });
+  return gambar;
 }
 
 const bersih = (t) => String(t || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();

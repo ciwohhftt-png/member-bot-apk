@@ -32,7 +32,7 @@ function create({ env, dataDir }) {
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: 'user', parts: [{ text: `ATURAN OWNER:\n${rules}\n\nDATA:\n${JSON.stringify(data)}` }] }],
-      generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 600 }
+      generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 4000 }
     };
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
       method: 'POST',

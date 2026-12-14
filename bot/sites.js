@@ -16,7 +16,7 @@ const CLICKS = (texts) => texts.map((t) => `(function(){var l=${J(t)},b=[].slice
 
 // Langkah sebelum foto: gulir ke bagian `anchor`, lalu klik tombol-tombol
 function pre({ anchor, clicks = [] }) {
-  return `(function(){${anchor ? `${FIND(anchor)}var h=F();if(h)h.scrollIntoView({block:'start'});` : ''}})();${CLICKS(clicks)}`;
+  return `(function(){${anchor ? `${FIND(anchor)}var h=F();if(h)h.scrollIntoView({block:'start'});if(h)window.scrollBy(0,-120);` : ''}})();${CLICKS(clicks)}`;
 }
 
 // Bagian yang difoto: dari judul `anchor` sampai grafik (canvas/svg) pertama di bawahnya.

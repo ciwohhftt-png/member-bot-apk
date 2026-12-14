@@ -193,8 +193,7 @@ class WebBridge {
       final String[] fail = new String[1];
       final File dir = new File(info.getParentFile(), "shots");
       dir.mkdirs();
-      final File png = new File(dir, "shot.png");
-      png.delete();
+      final File png = new File(dir, "shot-" + System.nanoTime() + ".png"); // nama unik supaya tidak saling timpa
       final CountDownLatch done = new CountDownLatch(1);
       ui.post(() -> {
         try {
@@ -267,7 +266,9 @@ class WebBridge {
       cw = Math.min(cw, w - x);
       ch = Math.min(ch, vh - y);
       Bitmap full = Bitmap.createBitmap(w, vh, Bitmap.Config.ARGB_8888);
-      v.draw(new Canvas(full));
+      Canvas cv = new Canvas(full);
+      cv.translate(-v.getScrollX(), -v.getScrollY()); // ambil bagian yang sedang tampil, bukan dari atas halaman
+      v.draw(cv);
       Bitmap bmp = Bitmap.createBitmap(full, x, y, cw, ch);
       full.recycle();
       java.util.HashSet<Integer> colors = new java.util.HashSet<>();
