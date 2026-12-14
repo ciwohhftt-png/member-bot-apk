@@ -20,6 +20,18 @@ async function bukaHalaman(url, waitMs = 2000) {
   return data;
 }
 
+// Screenshot halaman → Buffer PNG
+async function foto(url, waitMs = 7000) {
+  const { port, key } = info();
+  const res = await fetch(`http://127.0.0.1:${port}/shot?url=${encodeURIComponent(url)}&wait=${waitMs}`, {
+    headers: { 'x-key': key },
+    signal: AbortSignal.timeout(70_000)
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Gagal screenshot.');
+  return fs.readFileSync(data.file);
+}
+
 const bersih = (t) => String(t || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 // Cari lewat DuckDuckGo (versi HTML). Hasil: [{ judul, url }]
@@ -43,4 +55,4 @@ async function cari(kata) {
   return out;
 }
 
-module.exports = { bukaHalaman, cari, bersih };
+module.exports = { bukaHalaman, cari, bersih, foto };

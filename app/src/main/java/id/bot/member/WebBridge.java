@@ -1,6 +1,9 @@
 package id.bot.member;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebResourceError;
@@ -92,7 +95,8 @@ class WebBridge {
     try {
       String[] p = requestLine.split(" ");
       URI u = new URI("http://x" + p[1]);
-      if (!"/open".equals(u.getPath())) return err("Tidak dikenal");
+      boolean shot = "/shot".equals(u.getPath());
+      if (!shot && !"/open".equals(u.getPath())) return err("Tidak dikenal");
       String url = null;
       long wait = 2000;
       for (String kv : u.getRawQuery().split("&")) {
@@ -104,7 +108,7 @@ class WebBridge {
       }
       String bad = checkUrl(url);
       if (bad != null) return err(bad);
-      return openPage(url, wait);
+      return shot ? shotPage(url, wait) : openPage(url, wait);
     } catch (Throwable e) {
       return err("Permintaan rusak: " + e.getMessage());
     }
@@ -167,6 +171,68 @@ class WebBridge {
       out.put("url", d.optString("u"));
       out.put("text", d.optString("x"));
       out.put("links", d.optJSONArray("l"));
+      return out;
+    } finally {
+      one.release();
+    }
+  }
+
+  // Screenshot halaman (mis. CoinGlass) → files/shots/shot.png. Gagal kalau hasilnya kosong.
+  private JSONObject shotPage(final String url, final long waitMs) throws Exception {
+    if (!one.tryAcquire(60, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
+    try {
+      final int w = 1280, h = 900;
+      final String[] fail = new String[1];
+      final File dir = new File(info.getParentFile(), "shots");
+      dir.mkdirs();
+      final File png = new File(dir, "shot.png");
+      png.delete();
+      final CountDownLatch done = new CountDownLatch(1);
+      ui.post(() -> {
+        try {
+          ensureWeb();
+          web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+          web.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+          web.layout(0, 0, w, h);
+          web.setWebViewClient(new WebViewClient() {
+            boolean fired;
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+              String sc = r.getUrl().getScheme();
+              return !("http".equals(sc) || "https".equals(sc));
+            }
+            @Override public void onPageFinished(WebView v, String u) {
+              if (fired || "about:blank".equals(u)) return;
+              fired = true;
+              ui.postDelayed(() -> {
+                try {
+                  Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                  v.draw(new Canvas(bmp));
+                  java.util.HashSet<Integer> colors = new java.util.HashSet<>();
+                  for (int y = 0; y < h; y += 30) for (int x = 0; x < w; x += 30) colors.add(bmp.getPixel(x, y));
+                  if (colors.size() < 6) fail[0] = "Hasil screenshot kosong (halaman belum tampil atau diblok)";
+                  else try (OutputStream o = new FileOutputStream(png)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                  bmp.recycle();
+                } catch (Throwable e) { fail[0] = "Screenshot gagal: " + e; }
+                done.countDown();
+              }, Math.max(waitMs, 3000));
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+              if (r.isForMainFrame() && !fired) { fired = true; fail[0] = "Gagal memuat: " + e.getDescription(); done.countDown(); }
+            }
+          });
+          web.loadUrl(url);
+        } catch (Throwable e) {
+          fail[0] = "WebView error: " + e;
+          done.countDown();
+        }
+      });
+      boolean ok = done.await(55, TimeUnit.SECONDS);
+      ui.post(() -> { if (web != null) { web.stopLoading(); web.loadUrl("about:blank"); } });
+      if (!ok) return err("Timeout, halaman terlalu lama dimuat");
+      if (fail[0] != null) return err(fail[0]);
+      JSONObject out = new JSONObject();
+      out.put("ok", true);
+      out.put("file", png.getAbsolutePath());
       return out;
     } finally {
       one.release();

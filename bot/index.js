@@ -11,6 +11,7 @@ require('dotenv').config({ path: require('node:path').join(__dirname, '.env') })
 const fs = require('node:fs');
 const path = require('node:path');
 const web = require('./web.js');
+const screenerLib = require('./screener.js');
 const {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -1196,11 +1197,54 @@ async function scheduleTick() {
 
 /* ───────────────────────── Daftar command ───────────────────────── */
 
+/* ───────────────────────── Screener otomatis ───────────────────────── */
+
+const SCREENER_CHANNEL_ID = (env.SCREENER_CHANNEL_ID || '').trim();
+const screener = screenerLib.create({
+  env,
+  dataDir: DATA_DIR,
+  send: async (payload) => {
+    if (SCREENER_CHANNEL_ID) return (await getTextChannel(SCREENER_CHANNEL_ID, 'SCREENER_CHANNEL_ID')).send(payload);
+    return (await client.users.fetch(CFG.ownerId)).send(payload); // belum diisi → kirim ke DM owner
+  }
+});
+
+const ago = (t) => (t ? `${Math.round((Date.now() - t) / 60_000)} menit lalu` : 'belum pernah');
+
+async function cmdScreener(i) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = i.options.getSubcommand();
+  if (sub === 'on' || sub === 'off') {
+    screener.setOn(sub === 'on');
+    return i.editReply(sub === 'on' ? '✅ Screener dinyalakan.' : '⏸️ Screener dijeda (bot tetap hidup).');
+  }
+  if (sub === 'scan') {
+    const r = await screener.scanOnce({ post: false });
+    const top = r.top.map((f) => `• ${f.sym} ${f.tf} ${f.a.dir} skor ${f.a.score.toFixed(1)}`).join('\n') || 'Tidak ada data.';
+    return i.editReply(`🔎 Dipindai ${r.scanned} koin (belum dikirim ke channel). Teratas:\n${top}`);
+  }
+  const s = screener.status();
+  return i.editReply([
+    `**Screener:** ${s.on ? '🟢 Hidup' : '⏸️ Dijeda'}${s.running ? '' : ' (belum mulai)'}`,
+    `TF: ${s.cfg.tfs.join(', ')} • tiap ${s.cfg.everyMs / 60_000} menit • skor minimal ${s.cfg.minScore}`,
+    `Putaran: ${s.cycles} • terkirim: ${s.posted} • scan terakhir: ${ago(s.lastScan)}`,
+    `Tujuan: ${SCREENER_CHANNEL_ID ? `<#${SCREENER_CHANNEL_ID}>` : 'DM kamu (isi SCREENER_CHANNEL_ID di .env untuk channel)'}`,
+    s.lastErr ? `⚠️ Error terakhir: ${s.lastErr}` : '',
+    s.lastTop.length ? `Teratas terakhir: ${s.lastTop.join(' | ')}` : ''
+  ].filter(Boolean).join('\n'));
+}
+
 /* ───────────────────────── Browser (web) ───────────────────────── */
 
 async function cmdWeb(i) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   const sub = i.options.getSubcommand();
+  if (sub === 'foto') {
+    let u = i.options.getString('url', true).trim();
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    const png = await web.foto(u);
+    return i.editReply({ content: `📸 ${u}`.slice(0, 1900), files: [new AttachmentBuilder(png, { name: 'halaman.png' })] });
+  }
   if (sub === 'cari') {
     const kata = i.options.getString('kata', true);
     const hasil = await web.cari(kata);
@@ -1243,9 +1287,16 @@ const commands = [
     .addSubcommand((s) => s.setName('list').setDescription('Daftar member aktif')),
   new SlashCommandBuilder().setName('berita').setDescription('Kirim berita crypto terbaru ke channel berita sekarang')
     .addIntegerOption((o) => o.setName('jumlah').setDescription('1-5 (default 1)').setMinValue(1).setMaxValue(5)),
+  new SlashCommandBuilder().setName('screener').setDescription('Screener koin otomatis (khusus owner)')
+    .addSubcommand((s) => s.setName('status').setDescription('Lihat status screener'))
+    .addSubcommand((s) => s.setName('scan').setDescription('Pindai sekarang, tampilkan 5 teratas (tidak dikirim ke channel)'))
+    .addSubcommand((s) => s.setName('on').setDescription('Nyalakan screener'))
+    .addSubcommand((s) => s.setName('off').setDescription('Jeda screener')),
   new SlashCommandBuilder().setName('web').setDescription('Browser di aplikasi: buka web / cari info (khusus owner)')
     .addSubcommand((s) => s.setName('buka').setDescription('Buka halaman dan ambil teksnya')
       .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://coinmarketcap.com').setRequired(true).setMaxLength(500)))
+    .addSubcommand((s) => s.setName('foto').setDescription('Screenshot halaman web (contoh: CoinGlass)')
+      .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://www.coinglass.com/currencies/BTC').setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName('cari').setDescription('Cari di internet')
       .addStringOption((o) => o.setName('kata').setDescription('Kata kunci').setRequired(true).setMaxLength(200))),
   new SlashCommandBuilder().setName('backup').setDescription('Kirim backup data sekarang (khusus owner)'),
@@ -1259,6 +1310,7 @@ const HANDLERS = {
   member: memberRouter,
   berita: cmdBerita,
   web: cmdWeb,
+  screener: cmdScreener,
   backup: cmdBackup,
   restore: cmdRestore
 };
@@ -1272,7 +1324,7 @@ async function registerCommands() {
 /* ───────────────────────── Event handler ───────────────────────── */
 
 const PUBLIC = new Set(['bayar']); // boleh dipakai siapa saja di server
-const OWNER_ONLY = new Set(['paket', 'backup', 'restore', 'web']);
+const OWNER_ONLY = new Set(['paket', 'backup', 'restore', 'web', 'screener']);
 
 function isAllowed(i) {
   if (i.user.id === CFG.ownerId) return true;
@@ -1349,6 +1401,9 @@ client.once(Events.ClientReady, async (c) => {
 
   setInterval(scheduleTick, 60_000);
   scheduleTick();
+
+  screener.start();
+  console.log('🔎 Screener otomatis aktif (cek /screener status).');
 });
 
 process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
