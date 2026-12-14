@@ -100,18 +100,21 @@ class WebBridge {
       String url = null;
       long wait = 2000;
       int cropY = 0, cropH = 1500;
+      String pre = "", clipJs = "";
       for (String kv : u.getRawQuery().split("&")) {
         int i = kv.indexOf('=');
         if (i < 0) continue;
         String k = kv.substring(0, i), v = URLDecoder.decode(kv.substring(i + 1), "UTF-8");
         if (k.equals("url")) url = v;
         if (k.equals("wait")) wait = Math.max(0, Math.min(10000, Long.parseLong(v)));
+        if (k.equals("pre")) pre = v;
+        if (k.equals("clip")) clipJs = v;
         if (k.equals("y")) cropY = Math.max(0, Math.min(2000, Integer.parseInt(v)));
         if (k.equals("h")) cropH = Math.max(200, Math.min(2400, Integer.parseInt(v)));
       }
       String bad = checkUrl(url);
       if (bad != null) return err(bad);
-      return shot ? shotPage(url, wait, cropY, cropH) : openPage(url, wait);
+      return shot ? shotPage(url, wait, cropY, cropH, pre, clipJs) : openPage(url, wait);
     } catch (Throwable e) {
       return err("Permintaan rusak: " + e.getMessage());
     }
@@ -180,12 +183,13 @@ class WebBridge {
     }
   }
 
-  // Screenshot halaman (mis. CoinGlass) → files/shots/shot.png. Gagal kalau hasilnya kosong.
-  private JSONObject shotPage(final String url, final long waitMs, final int cropY, final int cropH) throws Exception {
-    if (!one.tryAcquire(60, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
+  // Screenshot halaman → files/shots/shot.png.
+  // pre  = JS dijalankan dulu (gulir/klik tombol); clip = JS yang mengembalikan {fx,fy,fw,fh} (pecahan layar) bagian yang difoto.
+  private JSONObject shotPage(final String url, final long waitMs, final int cropY, final int cropH,
+                              final String pre, final String clipJs) throws Exception {
+    if (!one.tryAcquire(80, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
     try {
-      final int w = 1280, vh = 2400; // layar virtual tinggi supaya chart ikut termuat, lalu dipotong
-      final int cy = Math.min(cropY, vh - 200), ch = Math.min(cropH, vh - cy);
+      final int w = 1280, vh = 2400; // layar virtual tinggi supaya chart ikut termuat
       final String[] fail = new String[1];
       final File dir = new File(info.getParentFile(), "shots");
       dir.mkdirs();
@@ -211,18 +215,25 @@ class WebBridge {
               v.evaluateJavascript("(function(){var b=[].slice.call(document.querySelectorAll('button,a'));"
                   + "for(var i=0;i<b.length;i++){if(/^(accept|accept all|allow all|agree|got it|i agree)$/i.test((b[i].innerText||'').trim())){b[i].click();break;}}})()", null);
               ui.postDelayed(() -> {
-                try {
-                  Bitmap full = Bitmap.createBitmap(w, vh, Bitmap.Config.ARGB_8888);
-                  v.draw(new Canvas(full));
-                  Bitmap bmp = Bitmap.createBitmap(full, 0, cy, w, ch);
-                  full.recycle();
-                  java.util.HashSet<Integer> colors = new java.util.HashSet<>();
-                  for (int y = 0; y < ch; y += 30) for (int x = 0; x < w; x += 30) colors.add(bmp.getPixel(x, y));
-                  if (colors.size() < 6) fail[0] = "Hasil screenshot kosong (halaman belum tampil atau diblok)";
-                  else try (OutputStream o = new FileOutputStream(png)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, o); }
-                  bmp.recycle();
-                } catch (Throwable e) { fail[0] = "Screenshot gagal: " + e; }
-                done.countDown();
+                if (!pre.isEmpty()) v.evaluateJavascript(pre, null);
+                ui.postDelayed(() -> {
+                  if (clipJs.isEmpty()) { grab(v, 0, cropY, w, cropH, w, vh, png, fail, done); return; }
+                  v.evaluateJavascript(clipJs, val -> {
+                    int x = 0, y = cropY, cw = w, chh = cropH;
+                    try {
+                      if (val != null && !val.equals("null")) {
+                        Object o = new JSONTokener(val).nextValue();
+                        if (o instanceof String) o = new JSONTokener((String) o).nextValue();
+                        JSONObject r = (JSONObject) o;
+                        x = (int) (r.getDouble("fx") * w);
+                        y = (int) (r.getDouble("fy") * vh);
+                        cw = (int) (r.getDouble("fw") * w);
+                        chh = (int) (r.getDouble("fh") * vh);
+                      }
+                    } catch (Throwable ignored) {} // tidak ketemu → pakai potongan manual y/h
+                    grab(v, x, y, cw, chh, w, vh, png, fail, done);
+                  });
+                }, pre.isEmpty() ? 0 : 2500);
               }, Math.max(waitMs, 3000));
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
@@ -235,7 +246,7 @@ class WebBridge {
           done.countDown();
         }
       });
-      boolean ok = done.await(55, TimeUnit.SECONDS);
+      boolean ok = done.await(70, TimeUnit.SECONDS);
       ui.post(() -> { if (web != null) { web.stopLoading(); web.loadUrl("about:blank"); } });
       if (!ok) return err("Timeout, halaman terlalu lama dimuat");
       if (fail[0] != null) return err(fail[0]);
@@ -248,6 +259,26 @@ class WebBridge {
     }
   }
 
+  // Ambil gambar WebView, potong, simpan PNG. Dipanggil di thread utama.
+  private void grab(WebView v, int x, int y, int cw, int ch, int w, int vh, File png, String[] fail, CountDownLatch done) {
+    try {
+      x = Math.max(0, Math.min(x, w - 50));
+      y = Math.max(0, Math.min(y, vh - 50));
+      cw = Math.min(cw, w - x);
+      ch = Math.min(ch, vh - y);
+      Bitmap full = Bitmap.createBitmap(w, vh, Bitmap.Config.ARGB_8888);
+      v.draw(new Canvas(full));
+      Bitmap bmp = Bitmap.createBitmap(full, x, y, cw, ch);
+      full.recycle();
+      java.util.HashSet<Integer> colors = new java.util.HashSet<>();
+      for (int yy = 0; yy < ch; yy += 20) for (int xx = 0; xx < cw; xx += 20) colors.add(bmp.getPixel(xx, yy));
+      if (colors.size() < 6) fail[0] = "Hasil screenshot kosong (halaman belum tampil atau diblok)";
+      else try (OutputStream o = new FileOutputStream(png)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, o); }
+      bmp.recycle();
+    } catch (Throwable e) { fail[0] = "Screenshot gagal: " + e; }
+    done.countDown();
+  }
+
   // Wajib dipanggil di thread utama
   private void ensureWeb() {
     if (web != null) return;
@@ -257,7 +288,10 @@ class WebBridge {
     s.setDomStorageEnabled(true);
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
-    s.setUserAgentString(s.getUserAgentString().replace("; wv", ""));
+    s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replace(" Mobile", "")); // minta tampilan desktop
+    s.setUseWideViewPort(true);
+    s.setLoadWithOverviewMode(false);
+    web.setInitialScale(100);
     web.layout(0, 0, 1080, 1920);
   }
 

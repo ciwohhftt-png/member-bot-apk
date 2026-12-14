@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { renderChart, fmt } = require('./chartpng.js');
 const web = require('./web.js');
+const sites = require('./sites.js');
 
 const FAPI = 'https://fapi.binance.com';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -170,8 +171,7 @@ function create(opts) {
     minVol: num(env.SCREENER_MIN_VOL_USDT, 30_000_000),
     maxPerCycle: num(env.SCREENER_MAX_POST, 3),
     maxSymbols: num(env.SCREENER_MAX_SYMBOLS, 40),
-    shotY: num(env.SCREENER_SHOT_Y, 0),
-    shotH: num(env.SCREENER_SHOT_H, 1500),
+    cgRange: String(env.SCREENER_CG_RANGE === undefined ? '7D' : env.SCREENER_CG_RANGE).trim(),
     geminiFilter: String(env.GEMINI_FILTER || 'false').toLowerCase() === 'true'
   };
   const STATE = path.join(opts.dataDir, 'screener.json');
@@ -259,25 +259,25 @@ function create(opts) {
   async function buildMessage(f, ai) {
     const { a } = f;
     const long = a.dir === 'LONG';
+    const sg = (n, d = 1) => `${n >= 0 ? '+' : ''}${n.toFixed(d)}%`;
     const lines = [
-      `**Arah kandidat:** ${long ? '🟢 LONG' : '🔴 SHORT'}  •  **Skor:** ${a.score.toFixed(1)}`,
-      `**Harga:** ${fmt(a.price)}  •  24j: ${f.chg24 >= 0 ? '+' : ''}${f.chg24.toFixed(2)}%`,
-      `**RSI:** ${a.rsi.toFixed(0)}  •  **Stoch K:** ${a.stochK.toFixed(0)}  •  **Vol:** ${a.volRatio.toFixed(1)}x`,
-      `**OI 24j:** ${f.oiChg == null ? 'n/a' : (f.oiChg >= 0 ? '+' : '') + f.oiChg.toFixed(1) + '%'}  •  **Funding:** ${f.funding == null ? 'n/a' : (f.funding * 100).toFixed(3) + '%'}`,
-      '', '**Alasan:**', ...a.why.map((w) => `• ${w}`),
-      ...(ai ? ['', `**🧠 Gemini: ${ai.verdict === 'PANTAU' ? '✅ PANTAU' : '⚠️ SKIP'}**`, ai.alasan, ai.risiko ? `_Risiko: ${ai.risiko}_` : ''] : []),
-      '', '-# Bukan sinyal. Ini alat bantu cari kandidat; validasi TA, SNR/SND, dan manajemen risiko sendiri.'
+      `**${long ? '🟢 LONG' : '🔴 SHORT'}** • skor ${a.score.toFixed(1)} • ${fmt(a.price)} (${sg(f.chg24, 2)} 24j)`,
+      `RSI ${a.rsi.toFixed(0)} • Stoch ${a.stochK.toFixed(0)} • Vol ${a.volRatio.toFixed(1)}x • OI ${f.oiChg == null ? 'n/a' : sg(f.oiChg)} • Fund ${f.funding == null ? 'n/a' : (f.funding * 100).toFixed(3) + '%'}`,
+      a.why.join(' • '),
+      ...(ai ? ['', `**🧠 ${ai.verdict === 'PANTAU' ? '✅ PANTAU' : '⚠️ SKIP'}** — ${ai.alasan}`, ai.risiko ? `_Risiko: ${ai.risiko}_` : ''] : [])
     ];
     const base = f.sym.replace(/USDT$/, '').replace(/^1000/, '');
     const embeds = [{
       title: `${f.sym} • ${f.tf.toUpperCase()} • ${long ? 'LONG' : 'SHORT'} kandidat`,
       url: `https://www.coinglass.com/currencies/${base}`,
       description: lines.join('\n').slice(0, 4000),
-      color: long ? 0x26a69a : 0xef5350
+      color: long ? 0x26a69a : 0xef5350,
+      footer: { text: 'Bukan sinyal • validasi TA & risiko sendiri' }
     }];
     const files = [];
     try { // gambar utama: screenshot CoinGlass lewat browser aplikasi
-      const shot = await web.foto(`https://www.coinglass.com/currencies/${base}`, { y: CFG.shotY, h: CFG.shotH });
+      const r = sites.coinglassChart(base, { range: CFG.cgRange });
+      const shot = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: 0, h: 1500 });
       files.push({ attachment: shot, name: 'coinglass.png' });
       embeds[0].image = { url: 'attachment://coinglass.png' };
     } catch (e) { // cadangan: chart buatan sendiri supaya pesan tetap ada gambarnya

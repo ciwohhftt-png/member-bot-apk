@@ -13,6 +13,7 @@ const path = require('node:path');
 const web = require('./web.js');
 const screenerLib = require('./screener.js');
 const otakLib = require('./otak.js');
+const sites = require('./sites.js');
 const {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -1260,7 +1261,10 @@ async function cmdWeb(i) {
   if (sub === 'foto') {
     let u = i.options.getString('url', true).trim();
     if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-    const png = await web.foto(u, { y: i.options.getInteger('y') ?? 0, h: i.options.getInteger('tinggi') ?? 1500 });
+    const cari = i.options.getString('cari');
+    const klik = (i.options.getString('klik') || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const r = sites.custom(u, { anchor: cari || '', clicks: klik });
+    const png = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: i.options.getInteger('y') ?? 0, h: i.options.getInteger('tinggi') ?? 1500 });
     return i.editReply({ content: `📸 ${u}`.slice(0, 1900), files: [new AttachmentBuilder(png, { name: 'halaman.png' })] });
   }
   if (sub === 'cari') {
@@ -1321,6 +1325,8 @@ const commands = [
       .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://coinmarketcap.com').setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName('foto').setDescription('Screenshot halaman web (contoh: CoinGlass)')
       .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://www.coinglass.com/currencies/BTC').setRequired(true).setMaxLength(500))
+      .addStringOption((o) => o.setName('cari').setDescription('Judul bagian yang difoto, contoh: Price Chart (otomatis potong sampai grafiknya)').setMaxLength(80))
+      .addStringOption((o) => o.setName('klik').setDescription('Tombol yang diklik dulu, pisah koma, contoh: 7D,Futures').setMaxLength(100))
       .addIntegerOption((o) => o.setName('y').setDescription('Mulai dari piksel ke-berapa dari atas (default 0)').setMinValue(0).setMaxValue(2000))
       .addIntegerOption((o) => o.setName('tinggi').setDescription('Tinggi potongan, 200-2400 (default 1500)').setMinValue(200).setMaxValue(2400)))
     .addSubcommand((s) => s.setName('cari').setDescription('Cari di internet')
