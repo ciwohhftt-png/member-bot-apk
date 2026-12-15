@@ -20,18 +20,32 @@ async function bukaHalaman(url, waitMs = 2000) {
   return data;
 }
 
-// Screenshot halaman → Buffer PNG
-async function foto(url, { wait = 8000, y = 0, h = 1080, pre = '', clip = '' } = {}) {
+// Satu kali buka halaman → foto DAN data dari tampilan yang sama.
+// Hasil: { png: Buffer|null, fotoError, data, title, url, waktu }
+async function ambil(url, { wait = 8000, y = 0, h = 1080, pre = '', clip = '', js = '' } = {}) {
   const { port, key } = info();
-  const res = await fetch(`http://127.0.0.1:${port}/shot?url=${encodeURIComponent(url)}&wait=${wait}&y=${y}&h=${h}&pre=${encodeURIComponent(pre)}&clip=${encodeURIComponent(clip)}`, {
+  const q = new URLSearchParams({ url, wait, y, h, pre, clip, js });
+  const res = await fetch(`http://127.0.0.1:${port}/shot?${q.toString().replace(/\+/g, '%20')}`, {
     headers: { 'x-key': key },
-    signal: AbortSignal.timeout(70_000)
+    signal: AbortSignal.timeout(150_000) // termasuk antre kalau browser sedang dipakai
   });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || 'Gagal screenshot.');
-  const gambar = fs.readFileSync(data.file);
-  fs.rmSync(data.file, { force: true });
-  return gambar;
+  const r = await res.json();
+  if (!r.ok) throw new Error(r.error || 'Gagal screenshot.');
+  let png = null;
+  if (r.file) {
+    png = fs.readFileSync(r.file);
+    fs.rmSync(r.file, { force: true });
+  }
+  let data = null;
+  try { data = r.data ? JSON.parse(r.data) : null; } catch { /* skrip halaman gagal */ }
+  return { png, fotoError: r.fotoError || '', data, title: r.title || '', url: r.url || url, waktu: Date.now() };
+}
+
+// Screenshot halaman → Buffer PNG
+async function foto(url, opsi = {}) {
+  const r = await ambil(url, opsi);
+  if (!r.png) throw new Error(r.fotoError || 'Gagal screenshot.');
+  return r.png;
 }
 
 const bersih = (t) => String(t || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -57,4 +71,4 @@ async function cari(kata) {
   return out;
 }
 
-module.exports = { bukaHalaman, cari, bersih, foto };
+module.exports = { bukaHalaman, cari, bersih, foto, ambil };

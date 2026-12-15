@@ -41,7 +41,7 @@ const { renderCandles } = require('./chart');
 const PAY = require('./payments');
 const U = require('./util');
 const web = require('./web.js');
-const screenerLib = require('./screener.js');
+const saluranLib = require('./saluran.js');
 const otakLib = require('./otak.js');
 const sites = require('./sites.js');
 const { riset } = require('./riset.js');
@@ -2602,18 +2602,14 @@ const payHint = () => (PAY_ON && /^https:\/\//.test(SOCIABUZZ_URL) ? `\n\n💳 *
 // Kalau ada staf, atur lewat Server Settings → Integrations → bot ini, atau set HIDE_COMMANDS=true lalu beri izin ke role staf di sana.
 const HIDE_COMMANDS = env.HIDE_COMMANDS === undefined || env.HIDE_COMMANDS.trim() === '' ? CFG.allowedRoleIds.length === 0 : flagOn(env.HIDE_COMMANDS, false);
 
-/* ───────────────────────── Screener otomatis ───────────────────────── */
+/* ───────────────── Saluran riset (riset, onchain, alpha) ───────────────── */
 
-const SCREENER_CHANNEL_ID = (env.SCREENER_CHANNEL_ID || '').trim();
 const otak = otakLib.create({ env, dataDir: DATA_DIR });
-const screener = screenerLib.create({
+const saluran = saluranLib.create({
   env,
   dataDir: DATA_DIR,
-  brain: otak,
-  send: async (payload) => {
-    if (SCREENER_CHANNEL_ID) return (await getTextChannel(SCREENER_CHANNEL_ID, 'SCREENER_CHANNEL_ID')).send(payload);
-    return (await client.users.fetch(CFG.ownerId)).send(payload); // belum diisi → kirim ke DM owner
-  }
+  rules: () => otak.rules(),
+  send: async (nama, channelId, payload) => (await getTextChannel(channelId, `CHANNEL_${nama.toUpperCase()}_ID`)).send(payload)
 });
 
 const agoMenit = (t) => (t ? `${Math.round((Date.now() - t) / 60_000)} menit lalu` : 'belum pernah');
@@ -2622,7 +2618,7 @@ async function cmdOtak(i) {
   const sub = i.options.getSubcommand();
   if (sub === 'ajar') {
     const n = otak.ajar(i.options.getString('aturan', true));
-    return i.reply(ephemeral(`🧠 Aturan #${n} disimpan. Gemini akan memakainya di penilaian berikutnya.${otak.active ? '' : '\n⚠️ GEMINI_API_KEY belum diisi di .env.'}`));
+    return i.reply(ephemeral(`🧠 Aturan #${n} disimpan. Gemini akan memakainya di tulisan berikutnya.${otak.active ? '' : '\n⚠️ GEMINI_API_KEY belum diisi di .env.'}`));
   }
   if (sub === 'hapus') {
     return i.reply(ephemeral(otak.hapus(i.options.getInteger('nomor', true)) ? '🗑️ Aturan dihapus.' : 'Nomor tidak ada.'));
@@ -2631,29 +2627,35 @@ async function cmdOtak(i) {
   return i.reply(ephemeral(r.length ? `🧠 **Aturan yang sudah diajarkan:**\n${r.map((x, n) => `${n + 1}. ${x}`).join('\n')}`.slice(0, 1900) : 'Belum ada aturan. Ajari dengan /otak ajar.'));
 }
 
-async function cmdScreener(i) {
+async function cmdSaluran(i) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   const sub = i.options.getSubcommand();
   if (sub === 'on' || sub === 'off') {
-    screener.setOn(sub === 'on');
-    return i.editReply(sub === 'on' ? '✅ Screener dinyalakan.' : '⏸️ Screener dijeda (bot tetap hidup).');
+    saluran.setOn(sub === 'on');
+    return i.editReply(sub === 'on' ? '✅ Kiriman otomatis dinyalakan.' : '⏸️ Kiriman otomatis dijeda.');
   }
-  if (sub === 'scan') {
-    const r = await screener.scanOnce({ post: false });
-    const top = r.top.map((f) => `• ${f.sym} ${f.tf} ${f.a.dir} skor ${f.a.score.toFixed(1)}`).join('\n') || 'Tidak ada data.';
-    return i.editReply(`🔎 Dipindai ${r.scanned} koin (belum dikirim ke channel). Teratas:\n${top}`);
+  if (sub === 'cek') {
+    const r = await saluran.cek(i.options.getString('sumber', true));
+    const files = [new AttachmentBuilder(Buffer.from(r.laporan, 'utf8'), { name: 'cek.txt' })];
+    if (r.png) files.push(new AttachmentBuilder(r.png, { name: 'cek.png' }));
+    return i.editReply({ content: r.ringkas.slice(0, 1900), files });
   }
-  const s = screener.status();
+  if (sub === 'kirim') {
+    const nama = i.options.getString('nama', true);
+    const adaChannel = Boolean(saluran.cfg.channel[nama]);
+    await i.editReply(`⏳ Mengambil data **${nama}**, bisa beberapa menit...`);
+    // channel belum diisi → hasilnya ditampilkan ke kamu saja
+    const r = await saluran.jalankan(nama, { paksa: true, tujuan: adaChannel ? undefined : (isi) => i.followUp({ ...isi, flags: MessageFlags.Ephemeral }) });
+    // sumber lambat: token balasan Discord habis setelah 15 menit
+    return i.editReply([`Selesai: ${r.terkirim} pesan ${adaChannel ? `ke <#${saluran.cfg.channel[nama]}>` : '(channel belum diisi, hanya kamu yang lihat)'}.`,
+      !r.terkirim && !r.gagal.length ? 'Tidak ada temuan yang memenuhi syarat.' : '', ...r.gagal.map((g) => `⚠️ ${g}`)].filter(Boolean).join('\n').slice(0, 1900));
+  }
+  const s = saluran.status();
   return i.editReply([
-    `**Screener:** ${s.on ? '🟢 Hidup' : '⏸️ Dijeda'}${s.running ? '' : ' (belum mulai)'}`,
-    `TF: ${s.cfg.tfs.join(', ')} • tiap ${s.cfg.everyMs / 60_000} menit • skor minimal ${s.cfg.minScore}`,
-    `Putaran: ${s.cycles} • terkirim: ${s.posted} • scan terakhir: ${agoMenit(s.lastScan)}`,
-    `Tujuan: ${SCREENER_CHANNEL_ID ? `<#${SCREENER_CHANNEL_ID}>` : 'DM kamu (isi SCREENER_CHANNEL_ID di .env untuk channel)'}`,
-    `Gemini: ${otak.active ? `aktif (${otak.model}), ${otak.rules().length} aturan${s.cfg.geminiFilter ? ', mode FILTER' : ', mode saran'}` : 'belum ada GEMINI_API_KEY'}`,
-    s.skipped.length ? `Dilewati Gemini: ${s.skipped.join(' | ')}` : '',
-    s.lastErr ? `⚠️ Error terakhir: ${s.lastErr}` : '',
-    s.lastTop.length ? `Teratas terakhir: ${s.lastTop.join(' | ')}` : ''
-  ].filter(Boolean).join('\n'));
+    `**Kiriman otomatis:** ${s.on ? '🟢 Hidup' : '⏸️ Dijeda'} • tiap ${s.cfg.jam} jam • terakhir ${agoMenit(s.terakhir)}`,
+    ...saluranLib.NAMA.map((n) => `• ${n}: ${s.cfg.channel[n] ? `<#${s.cfg.channel[n]}>` : `belum diisi (CHANNEL_${n.toUpperCase()}_ID)`}${s.catatan[n]?.length ? `\n   ⚠️ ${s.catatan[n].join(' | ')}` : ''}`),
+    `Gemini: ${otak.active ? `aktif, ${otak.rules().length} aturan gaya` : 'belum ada GEMINI_API_KEY (pesan tetap jalan tanpa komentar)'}`
+  ].join('\n').slice(0, 1900));
 }
 
 async function cmdRiset(i) {
@@ -2689,7 +2691,8 @@ async function cmdWeb(i) {
     const cari = i.options.getString('cari');
     const klik = (i.options.getString('klik') || '').split(',').map((x) => x.trim()).filter(Boolean);
     const r = sites.custom(u, { anchor: cari || '', clicks: klik });
-    const png = await web.foto(r.url, { pre: r.pre, clip: r.clip, y: i.options.getInteger('y') ?? 0, h: i.options.getInteger('tinggi') ?? 1080 });
+    const y = i.options.getInteger('y'), h = i.options.getInteger('tinggi'); // kalau diisi, potong manual
+    const png = await web.foto(r.url, { pre: r.pre, clip: y === null && h === null ? r.clip : '', y: y ?? 0, h: h ?? 1080 });
     return i.editReply({ content: `📸 ${u}`.slice(0, 1900), files: [new AttachmentBuilder(png, { name: 'halaman.png' })] });
   }
   if (sub === 'cari') {
@@ -2800,16 +2803,21 @@ const commands = [
 
   new SlashCommandBuilder().setName('laporan').setDescription('Ringkasan omzet, member aktif, dan perpanjangan (khusus owner)'),
 
-  new SlashCommandBuilder().setName('screener').setDescription('Screener koin otomatis (khusus owner)')
-    .addSubcommand((s) => s.setName('status').setDescription('Lihat status screener'))
-    .addSubcommand((s) => s.setName('scan').setDescription('Pindai sekarang, tampilkan 5 teratas (tidak dikirim ke channel)'))
-    .addSubcommand((s) => s.setName('on').setDescription('Nyalakan screener'))
-    .addSubcommand((s) => s.setName('off').setDescription('Jeda screener')),
+  new SlashCommandBuilder().setName('saluran').setDescription('Saluran riset, onchain, alpha (khusus owner)')
+    .addSubcommand((s) => s.setName('status').setDescription('Lihat status dan kendala'))
+    .addSubcommand((s) => s.setName('kirim').setDescription('Ambil data dan kirim sekarang')
+      .addStringOption((o) => o.setName('nama').setDescription('Saluran').setRequired(true)
+        .addChoices(...saluranLib.NAMA.map((n) => ({ name: n, value: n })))))
+    .addSubcommand((s) => s.setName('cek').setDescription('Lihat apa yang terbaca bot di satu sumber')
+      .addStringOption((o) => o.setName('sumber').setDescription('Sumber data').setRequired(true)
+        .addChoices(...Object.entries(sites.SUMBER).map(([value, x]) => ({ name: x.nama, value })))))
+    .addSubcommand((s) => s.setName('on').setDescription('Nyalakan kiriman otomatis'))
+    .addSubcommand((s) => s.setName('off').setDescription('Jeda kiriman otomatis')),
   new SlashCommandBuilder().setName('riset').setDescription('Riset koin: baca berita & data (khusus owner)')
     .addStringOption((o) => o.setName('koin').setDescription('Simbol, contoh: SOL').setRequired(true).setMaxLength(20)),
-  new SlashCommandBuilder().setName('otak').setDescription('Ajari otak Gemini (khusus owner)')
+  new SlashCommandBuilder().setName('otak').setDescription('Atur gaya tulisan Gemini (khusus owner)')
     .addSubcommand((s) => s.setName('ajar').setDescription('Tambah aturan/pelajaran baru')
-      .addStringOption((o) => o.setName('aturan').setDescription('Contoh: Jangan LONG kalau funding di atas 0.05%').setRequired(true).setMaxLength(500)))
+      .addStringOption((o) => o.setName('aturan').setDescription('Contoh: Pakai bahasa santai dan singkat').setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName('lihat').setDescription('Lihat semua aturan'))
     .addSubcommand((s) => s.setName('hapus').setDescription('Hapus aturan')
       .addIntegerOption((o) => o.setName('nomor').setDescription('Nomor aturan').setRequired(true).setMinValue(1))),
@@ -2818,7 +2826,7 @@ const commands = [
       .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://coinmarketcap.com').setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName('foto').setDescription('Screenshot halaman web (contoh: CoinGlass)')
       .addStringOption((o) => o.setName('url').setDescription('Alamat web, contoh: https://www.coinglass.com/currencies/BTC').setRequired(true).setMaxLength(500))
-      .addStringOption((o) => o.setName('cari').setDescription('Judul bagian yang difoto, contoh: Price Chart (otomatis potong sampai grafiknya)').setMaxLength(80))
+      .addStringOption((o) => o.setName('cari').setDescription('Judul bagian, contoh: Price Chart (kosong = grafik/tabel terbesar)').setMaxLength(80))
       .addStringOption((o) => o.setName('klik').setDescription('Tombol yang diklik dulu, pisah koma, contoh: 7D,Futures').setMaxLength(100))
       .addIntegerOption((o) => o.setName('y').setDescription('Mulai dari piksel ke-berapa dari atas (default 0)').setMinValue(0).setMaxValue(2000))
       .addIntegerOption((o) => o.setName('tinggi').setDescription('Tinggi potongan, 200-2160 (default 1080 = layar laptop)').setMinValue(200).setMaxValue(2160)))
@@ -2838,7 +2846,7 @@ const HANDLERS = {
   laporan: cmdLaporan,
   web: cmdWeb,
   riset: cmdRiset,
-  screener: cmdScreener,
+  saluran: cmdSaluran,
   otak: cmdOtak,
 };
 
@@ -2852,7 +2860,7 @@ async function registerCommands() {
 
 /* ───────────────────────── Event handler ───────────────────────── */
 
-const OWNER_ONLY = new Set(['backup', 'paket', 'bayar', 'laporan', 'web', 'screener', 'otak', 'riset']);
+const OWNER_ONLY = new Set(['backup', 'paket', 'bayar', 'laporan', 'web', 'saluran', 'otak', 'riset']);
 
 function isAllowed(i) {
   if (i.user.id === CFG.ownerId) return true;
@@ -2955,8 +2963,8 @@ client.once(Events.ClientReady, async (c) => {
 
   console.log(CFG.linkChannelId ? `🔗 Foto jadi link otomatis aktif di <#${CFG.linkChannelId}> (host: ${linkHost()}). /link juga bisa dipakai di mana saja.` : '🔗 /link aktif. Isi LINK_CHANNEL_ID kalau mau foto di satu channel otomatis dibalas link.');
 
-  screener.start();
-  console.log('🔎 Screener otomatis aktif (cek /screener status).');
+  saluran.start();
+  console.log('🔎 Saluran riset aktif (cek /saluran status).');
 });
 
 process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));

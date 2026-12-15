@@ -100,7 +100,7 @@ class WebBridge {
       String url = null;
       long wait = 2000;
       int cropY = 0, cropH = 1080;
-      String pre = "", clipJs = "";
+      String pre = "", clipJs = "", dataJs = "";
       for (String kv : u.getRawQuery().split("&")) {
         int i = kv.indexOf('=');
         if (i < 0) continue;
@@ -109,12 +109,13 @@ class WebBridge {
         if (k.equals("wait")) wait = Math.max(0, Math.min(10000, Long.parseLong(v)));
         if (k.equals("pre")) pre = v;
         if (k.equals("clip")) clipJs = v;
+        if (k.equals("js")) dataJs = v;
         if (k.equals("y")) cropY = Math.max(0, Math.min(2000, Integer.parseInt(v)));
         if (k.equals("h")) cropH = Math.max(200, Math.min(2400, Integer.parseInt(v)));
       }
       String bad = checkUrl(url);
       if (bad != null) return err(bad);
-      return shot ? shotPage(url, wait, cropY, cropH, pre, clipJs) : openPage(url, wait);
+      return shot ? shotPage(url, wait, cropY, cropH, pre, clipJs, dataJs) : openPage(url, wait);
     } catch (Throwable e) {
       return err("Permintaan rusak: " + e.getMessage());
     }
@@ -183,24 +184,33 @@ class WebBridge {
     }
   }
 
-  // Screenshot halaman → files/shots/shot.png.
-  // pre  = JS dijalankan dulu (gulir/klik tombol); clip = JS yang mengembalikan {fx,fy,fw,fh} (pecahan layar) bagian yang difoto.
+  // Screenshot halaman → files/shots/shot-xxx.png, plus data dari tampilan yang SAMA.
+  // pre  = JS dijalankan dulu (gulir/klik tombol); clip = JS yang mengembalikan {fx,fy,fw,fh} (pecahan layar) bagian yang difoto;
+  // js   = JS pengambil data (mengembalikan string JSON; kalau berisi "rect", bagian itu yang difoto).
+  private static final int LEBAR = 1920, TINGGI = 2160; // ukuran gambar (piksel)
+  private static final int LEBAR_HALAMAN = 1280;        // lebar halaman yang dilihat situs: tampilan laptop
+
+  private static final class Hasil {
+    volatile String data = "", title = "", url = "";
+  }
+
   private JSONObject shotPage(final String url, final long waitMs, final int cropY, final int cropH,
-                              final String pre, final String clipJs) throws Exception {
-    if (!one.tryAcquire(80, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
+                              final String pre, final String clipJs, final String dataJs) throws Exception {
+    if (!one.tryAcquire(70, TimeUnit.SECONDS)) return err("Browser sedang sibuk, coba lagi");
     try {
-      final int w = 1920, vh = 2160; // layar virtual ukuran laptop (Full HD lebar), tinggi supaya chart ikut termuat
       final String[] fail = new String[1];
+      final Hasil hasil = new Hasil();
       final File dir = new File(info.getParentFile(), "shots");
       dir.mkdirs();
       final File png = new File(dir, "shot-" + System.nanoTime() + ".png"); // nama unik supaya tidak saling timpa
       final CountDownLatch done = new CountDownLatch(1);
+      final boolean[] batal = new boolean[1];
       ui.post(() -> {
         try {
           ensureWeb();
           web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-          web.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(vh, View.MeasureSpec.EXACTLY));
-          web.layout(0, 0, w, vh);
+          web.measure(View.MeasureSpec.makeMeasureSpec(LEBAR, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(TINGGI, View.MeasureSpec.EXACTLY));
+          web.layout(0, 0, LEBAR, TINGGI);
           web.setWebViewClient(new WebViewClient() {
             boolean fired;
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -210,30 +220,43 @@ class WebBridge {
             @Override public void onPageFinished(WebView v, String u) {
               if (fired || "about:blank".equals(u)) return;
               fired = true;
+              // Paksa lebar halaman ala laptop (tanpa ini layar HP membuat situs pakai tampilan sempit)
+              float skala = LEBAR / ctx.getResources().getDisplayMetrics().density / LEBAR_HALAMAN;
+              String isi = "width=" + LEBAR_HALAMAN + ",initial-scale=" + skala + ",minimum-scale=" + skala + ",maximum-scale=" + skala;
+              v.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');"
+                  + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+                  + "m.setAttribute('content','" + isi + "');window.dispatchEvent(new Event('resize'));})()", null);
               // Tutup banner cookie (tombol "Accept") sebelum difoto
               v.evaluateJavascript("(function(){var b=[].slice.call(document.querySelectorAll('button,a'));"
                   + "for(var i=0;i<b.length;i++){if(/^(accept|accept all|allow all|agree|got it|i agree)$/i.test((b[i].innerText||'').trim())){b[i].click();break;}}})()", null);
-              ui.postDelayed(() -> {
+              ui.postDelayed(() -> tunggu(v, "", 0, () -> {
+                if (batal[0]) return;
                 if (!pre.isEmpty()) v.evaluateJavascript(pre, null);
                 ui.postDelayed(() -> {
-                  if (clipJs.isEmpty()) { grab(v, 0, cropY, w, cropH, w, vh, png, fail, done); return; }
-                  v.evaluateJavascript(clipJs, val -> {
-                    int x = 0, y = cropY, cw = w, chh = cropH;
+                  if (batal[0]) return;
+                  hasil.title = v.getTitle() == null ? "" : v.getTitle();
+                  hasil.url = v.getUrl() == null ? "" : v.getUrl();
+                  String skrip = dataJs.isEmpty() ? clipJs : dataJs;
+                  if (skrip.isEmpty()) { grab(v, 0, cropY, LEBAR, cropH, LEBAR, TINGGI, png, fail, done); return; }
+                  v.evaluateJavascript(skrip, val -> {
+                    if (batal[0]) return;
+                    int x = 0, y = cropY, cw = LEBAR, chh = cropH;
                     try {
                       if (val != null && !val.equals("null")) {
                         Object o = new JSONTokener(val).nextValue();
-                        if (o instanceof String) o = new JSONTokener((String) o).nextValue();
+                        if (o instanceof String) { if (!dataJs.isEmpty()) hasil.data = (String) o; o = new JSONTokener((String) o).nextValue(); }
                         JSONObject r = (JSONObject) o;
-                        x = (int) (r.getDouble("fx") * w);
-                        y = (int) (r.getDouble("fy") * vh);
-                        cw = (int) (r.getDouble("fw") * w);
-                        chh = (int) (r.getDouble("fh") * vh);
+                        if (!dataJs.isEmpty()) r = r.getJSONObject("rect");
+                        x = (int) (r.getDouble("fx") * LEBAR);
+                        y = (int) (r.getDouble("fy") * TINGGI);
+                        cw = (int) (r.getDouble("fw") * LEBAR);
+                        chh = (int) (r.getDouble("fh") * TINGGI);
                       }
                     } catch (Throwable ignored) {} // tidak ketemu → pakai potongan manual y/h
-                    grab(v, x, y, cw, chh, w, vh, png, fail, done);
+                    grab(v, x, y, cw, chh, LEBAR, TINGGI, png, fail, done);
                   });
-                }, pre.isEmpty() ? 0 : 2500);
-              }, Math.max(waitMs, 3000));
+                }, 2000);
+              }), Math.max(waitMs, 3000));
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
               if (r.isForMainFrame() && !fired) { fired = true; fail[0] = "Gagal memuat: " + e.getDescription(); done.countDown(); }
@@ -245,17 +268,31 @@ class WebBridge {
           done.countDown();
         }
       });
-      boolean ok = done.await(70, TimeUnit.SECONDS);
-      ui.post(() -> { if (web != null) { web.stopLoading(); web.loadUrl("about:blank"); } });
+      boolean ok = done.await(75, TimeUnit.SECONDS);
+      // hentikan langkah yang masih antre supaya tidak mengenai halaman permintaan berikutnya
+      ui.post(() -> { batal[0] = true; if (web != null) { web.stopLoading(); web.loadUrl("about:blank"); } });
       if (!ok) return err("Timeout, halaman terlalu lama dimuat");
-      if (fail[0] != null) return err(fail[0]);
+      boolean adaFoto = png.exists() && png.length() > 0;
+      if (fail[0] != null && hasil.data.isEmpty()) return err(fail[0]);
       JSONObject out = new JSONObject();
       out.put("ok", true);
-      out.put("file", png.getAbsolutePath());
+      if (adaFoto) out.put("file", png.getAbsolutePath());
+      else out.put("fotoError", fail[0] == null ? "foto tidak tersimpan" : fail[0]);
+      out.put("data", hasil.data);
+      out.put("title", hasil.title);
+      out.put("url", hasil.url);
       return out;
     } finally {
       one.release();
     }
+  }
+
+  // Tunggu isi halaman selesai dimuat: panjang teks sama dua kali berturut-turut (maksimal ~10 detik).
+  private void tunggu(final WebView v, final String lama, final int kali, final Runnable lanjut) {
+    v.evaluateJavascript("String(document.body?document.body.innerText.length:0)", val -> {
+      if (kali >= 8 || (val != null && val.equals(lama) && !val.equals("\"0\""))) lanjut.run();
+      else ui.postDelayed(() -> tunggu(v, val == null ? "" : val, kali + 1, lanjut), 1200);
+    });
   }
 
   // Ambil gambar WebView, potong, simpan PNG. Dipanggil di thread utama.
@@ -291,8 +328,8 @@ class WebBridge {
     s.setAllowContentAccess(false);
     s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replace(" Mobile", "")); // minta tampilan desktop
     s.setUseWideViewPort(true);
-    s.setLoadWithOverviewMode(false);
-    web.setInitialScale(100);
+    s.setLoadWithOverviewMode(true);
+    web.setInitialScale(0); // biar skala dari meta viewport dipakai
     web.layout(0, 0, 1080, 1920);
   }
 

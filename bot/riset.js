@@ -28,8 +28,6 @@ async function pasar(sym) {
       suplai_beredar: m.circulating_supply, suplai_total: m.total_supply
     });
   }
-  const f = await json(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}USDT`);
-  if (f?.lastFundingRate != null) out.funding_persen = +(f.lastFundingRate * 100).toFixed(4);
   return out;
 }
 
@@ -107,7 +105,7 @@ async function riset(koin, { env, aturan = [] }) {
     'Jangan mengarang. Kalau tidak ada info, tulis "tidak ketemu". Beri nomor sumber [1] di tiap klaim.',
     'Waspadai artikel promosi, koin lain bersimbol sama, dan berita lama (sebut tanggalnya).',
     'Ini bukan sinyal: jangan suruh beli/jual, jangan beri target harga.',
-    'Format: **Proyek** (2 kalimat), **Katalis**, **Tokenomics/unlock**, **Red flag**, **Kesimpulan**: PANTAU atau SKIP + alasan. Maksimal 3500 karakter.',
+    'Format: **Proyek** (2 kalimat), **Katalis**, **Tokenomics/unlock**, **Red flag**. Jangan memberi verdict. Maksimal 3500 karakter.',
     aturan.length ? 'Aturan owner:\n' + aturan.join('\n') : ''
   ].join('\n');
 
