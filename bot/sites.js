@@ -1,104 +1,8 @@
 'use strict';
 /*
- * Resep website untuk browser aplikasi. Semua JS di sini dijalankan DI DALAM halaman oleh WebBridge.java.
- * Mau tambah sumber data: tambah satu baris di SUMBER (alamat + judul kolom yang dicari).
- * Kalau sebuah situs ganti tampilan, yang perlu diubah cuma file ini.
+ * JavaScript yang dijalankan DI DALAM halaman oleh WebBridge.java (baca halaman, gulir, potong foto).
  */
 const J = (s) => JSON.stringify(s);
-
-// Jumlah baris tabel yang difoto DAN dipakai di pesan (harus sama, supaya foto cocok dengan data).
-const BARIS = 12;
-
-/* butuh = potongan judul kolom yang wajib ada di tabel. login = perlu masuk dulu lewat tombol Buka Browser. */
-const SUMBER = {
-  netflow: { nama: 'CoinGlass Exchange Netflow', url: 'https://www.coinglass.com/exchange-netflow', butuh: ['Net Flow', 'Deposits', 'Withdrawals'] },
-  fees: { nama: 'DefiLlama Fees', url: 'https://defillama.com/fees', butuh: ['Fees (7d)', 'Change (7d)'] },
-  raises: { nama: 'DefiLlama Raises', url: 'https://defillama.com/raises', butuh: ['Date', 'Amount Raised', 'Round'] },
-  stable: { nama: 'DefiLlama Stablecoins', url: 'https://defillama.com/stablecoins', butuh: ['Change (7d)', 'Market Cap'] },
-  terminal: { nama: 'Token Terminal', url: 'https://tokenterminal.com/explorer/markets/blockchains', butuh: ['Revenue'], login: true },
-  // Judul kolom / alamat di bawah ini belum diuji di situs asli. Alamat bisa diganti dari .env (URL_NANSEN=..., dst).
-  nansen: { nama: 'Nansen', url: 'https://app.nansen.ai/token-screener', butuh: ['Token'], login: true },
-  lookonchain: { nama: 'Lookonchain', url: 'https://www.lookonchain.com/', butuh: [], js: () => ambilDaftar(), gulir: '' },
-  // Tiga baris di bawah: alamat contoh untuk /saluran cek; pesan otomatis memakai koin/dompet yang sedang dibahas
-  bubblemaps: { nama: 'Bubblemaps', url: 'https://v2.bubblemaps.io/map?address=0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984&chain=eth', butuh: [], js: () => ambilKanvas(), gulir: '' },
-  debank: { nama: 'DeBank', url: 'https://debank.com/profile/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', butuh: ['Token', 'USD Value'] },
-  arkham: { nama: 'Arkham', url: 'https://intel.arkm.com/explorer/token/uniswap', butuh: ['From', 'To', 'USD'], login: true }
-};
-
-// Cari tabel yang punya semua judul kolom. Dua cara: <table>/role=table, lalu "tabel dari kotak-kotak" (posisi di layar).
-function ambilTabel(butuh, baris = BARIS) {
-  return `(function(){
-var need=${J(butuh.map((x) => x.toLowerCase()))},MAX=${Number(baris)};
-function txt(e){return (e.innerText||'').replace(/\\s+/g,' ').trim();}
-function punya(cells){return need.every(function(n){return cells.some(function(c){return c.toLowerCase().indexOf(n)>=0;});});}
-function rect(x0,y0,x1,y1){var W=innerWidth,H=innerHeight,p=10;x0=Math.max(0,x0-p);y0=Math.max(0,y0-p);x1=Math.min(W,x1+p);y1=Math.min(H,y1+p);
- if(x1-x0<200||y1-y0<60)return null;return {fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H};}
-function dompet(el){var h=(el&&el.href)||'',m=/address\\/(0x[0-9a-fA-F]{40})(?![0-9a-fA-F])/.exec(h);return m?m[1]:'';}
-function out(header,rows,box,link){return JSON.stringify({header:header,rows:rows,link:link||[],rect:box,teks:(document.body.innerText||'').slice(0,4000)});}
-function dariTabel(){
- var ts=[].slice.call(document.querySelectorAll('table,[role="table"],[role="grid"]'));
- for(var t=0;t<ts.length;t++){
-  var trs=[].slice.call(ts[t].querySelectorAll('tr,[role="row"]'));
-  for(var h=0;h<trs.length;h++){
-   var sel='th,td,[role="columnheader"],[role="cell"],[role="gridcell"]';
-   var head=[].slice.call(trs[h].querySelectorAll(sel)).map(txt);
-   if(!punya(head))continue;
-   trs[h].scrollIntoView({block:'start'});window.scrollBy(0,-90);
-   var badan=trs.slice(h+1);
-   if(!badan.length&&ts[t+1])badan=[].slice.call(ts[t+1].querySelectorAll('tr,[role="row"]'));
-   var rows=[],els=[trs[h]],link=[];
-   for(var i=0;i<badan.length&&rows.length<MAX;i++){
-    var c=[].slice.call(badan[i].querySelectorAll(sel)).map(txt);
-    if(c.length<2||!c.some(function(v){return v;})||badan[i].getBoundingClientRect().height<5)continue;
-    rows.push(c);els.push(badan[i]);
-    link.push([].map.call(badan[i].querySelectorAll('a[href]'),dompet).filter(Boolean));
-   }
-   if(!rows.length)continue;
-   var a=ts[t].getBoundingClientRect(),y0=1e9,y1=0;
-   els.forEach(function(e){var r=e.getBoundingClientRect();y0=Math.min(y0,r.top);y1=Math.max(y1,r.bottom);});
-   return out(head,rows,rect(a.left,y0,a.right,y1),link);
-  }
- }
- return null;
-}
-function dariKotak(sudah){
- var leaf=[];
- [].slice.call(document.body.querySelectorAll('*')).forEach(function(e){
-  var own=[].some.call(e.childNodes,function(n){return n.nodeType===3&&n.textContent.trim();});
-  if(!own)return;var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return;
-  var s=(e.textContent||'').replace(/\\s+/g,' ').trim();if(s&&s.length<80)leaf.push({el:e,s:s,x:(r.left+r.right)/2,y:(r.top+r.bottom)/2,l:r.left,r:r.right,t:r.top,b:r.bottom});
- });
- var first=leaf.filter(function(c){return c.s.toLowerCase().indexOf(need[0])>=0;});
- for(var k=0;k<first.length;k++){
-  var y=first[k].y,head=leaf.filter(function(c){return Math.abs(c.y-y)<14;}).sort(function(a,b){return a.x-b.x;});
-  if(!punya(head.map(function(c){return c.s;})))continue;
-  if(!sudah&&head[0].t>200){head[0].el.scrollIntoView({block:'start'});window.scrollBy(0,-90);return dariKotak(true);}
-  var key=head.indexOf(first[k]),hb=Math.max.apply(null,head.map(function(c){return c.b;}));
-  var body=leaf.filter(function(c){return c.t>=hb-2&&c.x>=head[0].l-80&&c.x<=head[head.length-1].r+80;});
-  function kolom(c){var best=0,d=1e9;head.forEach(function(h,i){var v=Math.min(Math.abs(h.x-c.x),Math.abs(h.l-c.l),Math.abs(h.r-c.r));if(v<d){d=v;best=i;}});return best;}
-  var pusat=body.filter(function(c){return kolom(c)===key;}).map(function(c){return c.y;}).sort(function(a,b){return a-b;});
-  pusat=pusat.filter(function(v,i){return !i||v-pusat[i-1]>18;});
-  if(!pusat.length)continue;
-  var gap=pusat.length>1?pusat[1]-pusat[0]:40;pusat=pusat.slice(0,MAX);
-  var link=pusat.map(function(){return [];}),rows=pusat.map(function(){return head.map(function(){return [];});}),y1=hb,x0=head[0].l,x1=head[head.length-1].r;
-  body.sort(function(a,b){return a.t-b.t||a.l-b.l;}).forEach(function(c){
-   var bi=-1,d=gap/2+1;pusat.forEach(function(p,i){var v=Math.abs(p-c.y);if(v<d){d=v;bi=i;}});
-   if(bi<0)return;rows[bi][kolom(c)].push(c.s);var w=dompet(c.el.closest('a[href]'));if(w)link[bi].push(w);y1=Math.max(y1,c.b);x0=Math.min(x0,c.l);x1=Math.max(x1,c.r);
-  });
-  return out(head.map(function(c){return c.s;}),rows.map(function(r){return r.map(function(v){return v.join(' ');});}),
-   rect(x0,Math.min.apply(null,head.map(function(c){return c.t;})),x1,y1),link);
- }
- return null;
-}
-return dariTabel()||dariKotak()||JSON.stringify({header:null,rows:[],rect:null,teks:(document.body.innerText||'').slice(0,4000)});
-})()`;
-}
-
-// Gulir sampai judul kolom pertama ada di dekat atas layar (supaya barisnya muat di foto).
-function gulirKe(kata) {
-  return `(function(){var k=${J(String(kata).toLowerCase())},a=[].slice.call(document.querySelectorAll('th,[role="columnheader"],div,span,h1,h2,h3'));` +
-    `for(var i=0;i<a.length;i++){var e=a[i];if(e.childElementCount<=2){var t=(e.textContent||'').toLowerCase();if(t.length<60&&t.indexOf(k)>=0){e.scrollIntoView({block:'start'});window.scrollBy(0,-100);return;}}}})();`;
-}
 
 // Cari elemen kecil yang teksnya mengandung `anchor` (judul bagian halaman)
 const FIND = (anchor) => `function F(){var a=${J(String(anchor))}.toLowerCase(),all=[].slice.call(document.querySelectorAll('h1,h2,h3,h4,div,span,p'));` +
@@ -131,56 +35,76 @@ function coinglassChart(base, { range = '7D', anchor = 'Price Chart' } = {}) {
   return { url: `https://www.coinglass.com/currencies/${base}`, pre: pre({ anchor, clicks: range ? [range] : [] }), clip: clip({ anchor }) };
 }
 
-// Resep: grafik setoran/penarikan exchange per koin
-function coinglassNetflow(base) {
-  const anchor = 'Deposits & Withdrawals vs Price';
-  return { url: `https://www.coinglass.com/exchange-netflow/${base}`, pre: pre({ anchor }), clip: clip({ anchor }) };
+/* ───────── Dipakai agen riset: baca halaman per "bagian" lalu foto bagian yang dipilih ───────── */
+
+// Daftar bagian halaman yang bisa difoto (tabel, grafik, kartu). Dipakai saat membaca DAN memotret.
+const BLOK = `function __blok(){
+ function txt(e){return (e.innerText||'').replace(/[ \\t]+/g,' ').replace(/\\n\\s*\\n+/g,'\\n').trim();}
+ var cand=[];
+ [].slice.call(document.body.querySelectorAll('table,[role="table"],[role="grid"],article,section,div,ul,ol,canvas')).forEach(function(e){
+  var r=e.getBoundingClientRect(); if(r.width<320||r.height<110||r.height>2500)return;
+  var st=getComputedStyle(e); if(st.visibility==='hidden'||st.display==='none')return;
+  var tabel=e.matches('table,[role="table"],[role="grid"]'), kanvas=e.tagName==='CANVAS';
+  var kartu=e.matches('article,section,ul,ol')||(parseFloat(st.borderTopLeftRadius)>0&&(st.backgroundColor!=='rgba(0, 0, 0, 0)'||parseFloat(st.borderTopWidth)>0||st.boxShadow!=='none'))
+    ||parseFloat(st.borderTopWidth)>0||!!e.querySelector(':scope > h1,:scope > h2,:scope > h3,:scope > h4');
+  if(!tabel&&!kanvas&&!kartu)return;
+  var t=txt(e); if(!kanvas&&t.length<25)return; if(!tabel&&t.length>5000)return;
+  var grafik=kanvas||[].some.call(e.querySelectorAll('canvas,svg'),function(c){var b=c.getBoundingClientRect();return b.width>=200&&b.height>=120;});
+  cand.push({e:e,t:t,h:r.height,jenis:tabel?'tabel':grafik?'grafik':'kartu'});
+ });
+ var keep=[];
+ cand.forEach(function(c){
+  if(keep.some(function(k){return k.e.contains(c.e);}))return;
+  if(c.h>900&&c.jenis!=='tabel'&&cand.some(function(o){return o!==c&&c.e.contains(o.e)&&o.h>=110;}))return;
+  keep.push(c);
+ });
+ var heads=[].slice.call(document.querySelectorAll('h1,h2,h3,h4'));
+ return keep.slice(0,16).map(function(c,i){
+  var h=c.e.querySelector('h1,h2,h3,h4,caption'),luar=null;
+  if(!h){heads.forEach(function(x){if(c.e.compareDocumentPosition(x)&2)luar=x;});}
+  var judul=((h&&txt(h))||(c.jenis!=='grafik'&&luar&&txt(luar))||c.t.split('\\n')[0]||(luar&&txt(luar))||c.jenis).slice(0,80);
+  return {no:i+1,el:c.e,luar:luar,judul:judul,jenis:c.jenis,teks:c.t};
+ });
+}`;
+
+// Baca halaman: teks, daftar bagian, dan tautan untuk diselidiki lebih lanjut
+function baca() {
+  return `(function(){${BLOK}
+var seen={},tautan=[];
+[].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){var t=(a.innerText||'').replace(/\\s+/g,' ').trim();
+ if(tautan.length<20&&t.length>1&&t.length<90&&/^https?:/.test(a.href)&&!seen[a.href]){seen[a.href]=1;tautan.push([t,a.href]);}});
+return JSON.stringify({teks:(document.body.innerText||'').slice(0,2500),tautan:tautan,
+ blok:__blok().map(function(b){return {no:b.no,judul:b.judul,jenis:b.jenis,cuplikan:b.teks.slice(0,450)};})});})()`;
 }
 
-// Daftar berita/kartu (bukan tabel): ambil beberapa teks pertama yang berisi aktivitas whale, potong di situ.
-function ambilDaftar(maks = 5) {
-  return `(function(){
-var re=/(whale|wallet|deposit|withdr|bought|sold|transfer|unstake|accumulat)/i;
-function txt(e){return (e.innerText||'').replace(/\\s+/g,' ').trim();}
-function cocok(e){var t=txt(e);return t.length>=50&&t.length<=600&&re.test(t)&&/\\d/.test(t);}
-var all=[].slice.call(document.querySelectorAll('li,article,p,a,div,h2,h3')).filter(cocok);
-var dalam=all.filter(function(e){return !all.some(function(o){return o!==e&&e.contains(o);});});
-var seen={},pilih=[];
-dalam.forEach(function(e){var t=txt(e);if(pilih.length<${Number(maks)}&&!seen[t]&&e.getBoundingClientRect().height>5){seen[t]=1;pilih.push(e);}});
-var teks=(document.body.innerText||'').slice(0,4000);
-if(!pilih.length)return JSON.stringify({header:null,rows:[],rect:null,teks:teks});
-pilih[0].scrollIntoView({block:'start'});window.scrollBy(0,-90);
-var W=innerWidth,H=innerHeight,x0=1e9,y0=1e9,x1=0,y1=0,rows=[];
-for(var i=0;i<pilih.length;i++){var r=pilih[i].getBoundingClientRect();if(r.bottom>H&&rows.length)break;
- rows.push([txt(pilih[i])]);x0=Math.min(x0,r.left);y0=Math.min(y0,r.top);x1=Math.max(x1,r.right);y1=Math.max(y1,r.bottom);}
-x0=Math.max(0,x0-10);y0=Math.max(0,y0-10);x1=Math.min(W,x1+10);y1=Math.min(H,y1+10);
-return JSON.stringify({header:['Berita'],rows:rows,rect:{fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H},teks:teks});
-})()`;
+const PILIH = (b) => `var L=__blok(),J=${J(String(b.judul))},N=${Number(b.no)},K=${J(String(b.jenis))};
+var B=L.filter(function(x){return x.no===N&&x.judul===J;})[0]||L.filter(function(x){return x.judul===J&&x.jenis===K;})[0]||L.filter(function(x){return x.judul===J;})[0];`;
+
+// Gulir ke bagian itu (dijalankan sebelum foto, supaya grafik sempat tampil)
+const gulirBlok = (b) => `(function(){${BLOK}${PILIH(b)}if(B){var p=document.createElement('div');p.style.cssText='height:1600px;width:1px';document.body.appendChild(p);B.el.scrollIntoView({block:'start'});window.scrollBy(0,-90);}})();`;
+
+// Kotak potong bagian itu + teks yang BENAR-BENAR ada di dalam foto
+function potretBlok(b) {
+  return `(function(){${BLOK}${PILIH(b)}
+if(!B)return JSON.stringify({rect:null,teks:''});
+var W=innerWidth,H=innerHeight,r=B.el.getBoundingClientRect(),x0=r.left,y0=r.top,x1=r.right,y1=r.bottom,judulLuar=null;
+if(B.luar){var q=B.luar.getBoundingClientRect();if(q.bottom<=r.top+5&&r.top-q.bottom<90&&q.top>=0){judulLuar=B.luar;y0=q.top;x0=Math.min(x0,q.left);}}
+x0=Math.max(0,x0-10);y0=Math.max(0,y0-10);x1=Math.min(W,x1+10);y1=Math.min(H,y1+10,y0+1100);
+if(x1-x0<280||y1-y0<110)return JSON.stringify({rect:null,teks:''});
+var out='',atas=null;
+[judulLuar,B.el].forEach(function(root){if(!root)return;var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),n;
+ while((n=w.nextNode())){var s=n.textContent.replace(/\\s+/g,' ').trim();if(!s)continue;var g=document.createRange();g.selectNodeContents(n);var c=g.getBoundingClientRect();
+  if(!c.width||c.left+c.width/2<x0||c.left+c.width/2>x1||c.top+c.height/2<y0||c.top+c.height/2>y1)continue;
+  out+=(atas===null?'':Math.abs(c.top-atas)<6?' ':'\\n')+s;atas=c.top;}});
+return JSON.stringify({rect:{fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H},teks:out.slice(0,3500)});})()`;
 }
 
-// Peta gelembung = kanvas/svg besar. Tanpa itu jangan memotret apa pun (supaya tidak mengirim halaman kosong).
-function ambilKanvas() {
-  return `(function(){var W=innerWidth,H=innerHeight,C=null,best=0;
-[].slice.call(document.querySelectorAll('canvas,svg')).forEach(function(e){var r=e.getBoundingClientRect();
- if(r.width>=400&&r.height>=300&&r.top<H&&r.width*r.height>best){best=r.width*r.height;C=r;}});
-var teks=(document.body.innerText||'').slice(0,4000);
-if(!C)return JSON.stringify({header:null,rows:[],rect:null,teks:teks});
-var x0=Math.max(0,C.left),y0=Math.max(0,C.top),x1=Math.min(W,C.right),y1=Math.min(H,C.bottom);
-return JSON.stringify({header:['Peta'],rows:[['ada']],rect:{fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H},teks:teks});
-})()`;
-}
-
-// Halaman token Arkham (pakai ID CoinGecko). Harus sudah login lewat tombol Buka Browser.
-const arkham = (id) => ({ nama: 'Arkham', url: `https://intel.arkm.com/explorer/token/${encodeURIComponent(id)}`, butuh: ['From', 'To', 'USD'], login: true });
-
-const RANTAI = { ethereum: 'eth', 'binance-smart-chain': 'bsc', solana: 'solana', base: 'base', 'arbitrum-one': 'arbitrum', 'polygon-pos': 'polygon', avalanche: 'avalanche' };
-const bubblemaps = (chain, address, pola) => ({ ...SUMBER.bubblemaps, url: (pola || 'https://v2.bubblemaps.io/map?address={address}&chain={chain}')
-  .replace('{address}', encodeURIComponent(address)).replace('{chain}', chain) });
-const debank = (alamat) => ({ ...SUMBER.debank, url: `https://debank.com/profile/${alamat}` });
+// Klik pilihan rentang waktu (hanya tombol seperti 24H / 7D / 30D)
+const klikRentang = (t) => CLICKS([t]);
 
 // Resep bebas lewat /web foto. Tanpa anchor → pilih grafik/tabel terbesar otomatis.
 function custom(url, { anchor, clicks = [] } = {}) {
   return { url, pre: pre({ anchor, clicks }), clip: clip({ anchor }) };
 }
 
-module.exports = { SUMBER, BARIS, ambilTabel, gulirKe, coinglassChart, coinglassNetflow, arkham, bubblemaps, debank, RANTAI, ambilDaftar, ambilKanvas, custom };
+module.exports = { coinglassChart, custom, baca, gulirBlok, potretBlok, klikRentang };

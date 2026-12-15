@@ -2635,26 +2635,29 @@ async function cmdSaluran(i) {
     return i.editReply(sub === 'on' ? '✅ Kiriman otomatis dinyalakan.' : '⏸️ Kiriman otomatis dijeda.');
   }
   if (sub === 'cek') {
-    const r = await saluran.cek(i.options.getString('sumber', true));
+    const r = await saluran.cek(i.options.getString('url', true));
     const files = [new AttachmentBuilder(Buffer.from(r.laporan, 'utf8'), { name: 'cek.txt' })];
     if (r.png) files.push(new AttachmentBuilder(r.png, { name: 'cek.png' }));
     return i.editReply({ content: r.ringkas.slice(0, 1900), files });
   }
   if (sub === 'kirim') {
     const nama = i.options.getString('nama', true);
+    const topik = i.options.getString('topik') || '';
     const adaChannel = Boolean(saluran.cfg.channel[nama]);
-    await i.editReply(`⏳ Mengambil data **${nama}**, bisa beberapa menit...`);
+    await i.editReply(`🔍 Agen sedang menyelidiki **${nama}**${topik ? `: ${topik.slice(0, 200)}` : ''}. Bisa 5-10 menit...`);
     // channel belum diisi → hasilnya ditampilkan ke kamu saja
-    const r = await saluran.jalankan(nama, { paksa: true, tujuan: adaChannel ? undefined : (isi) => i.followUp({ ...isi, flags: MessageFlags.Ephemeral }) });
-    // sumber lambat: token balasan Discord habis setelah 15 menit
-    return i.editReply([`Selesai: ${r.terkirim} pesan ${adaChannel ? `ke <#${saluran.cfg.channel[nama]}>` : '(channel belum diisi, hanya kamu yang lihat)'}.`,
-      !r.terkirim && !r.gagal.length ? 'Tidak ada temuan yang memenuhi syarat.' : '', ...r.gagal.map((g) => `⚠️ ${g}`)].filter(Boolean).join('\n').slice(0, 1900));
+    const r = await saluran.jalankan(nama, { topik, paksa: Boolean(topik), tujuan: adaChannel ? undefined : (isi) => i.followUp({ ...isi, flags: MessageFlags.Ephemeral }) });
+    const hasil = [`Selesai: ${r.terkirim} laporan ${adaChannel ? `ke <#${saluran.cfg.channel[nama]}>` : '(channel belum diisi, hanya kamu yang lihat)'}.`,
+      ...r.gagal.map((g) => `⚠️ ${g}`), '', 'Langkah agen:', ...r.jejak.slice(-10).map((x) => `• ${x}`)].join('\n').slice(0, 1900);
+    // token balasan Discord habis setelah 15 menit
+    return i.editReply(hasil).catch((e) => console.warn(`Saluran: balasan kedaluwarsa (${e.message})`));
   }
   const s = saluran.status();
   return i.editReply([
     `**Kiriman otomatis:** ${s.on ? '🟢 Hidup' : '⏸️ Dijeda'} • tiap ${s.cfg.jam} jam • terakhir ${agoMenit(s.terakhir)}`,
-    ...saluranLib.NAMA.map((n) => `• ${n}: ${s.cfg.channel[n] ? `<#${s.cfg.channel[n]}>` : `belum diisi (CHANNEL_${n.toUpperCase()}_ID)`}${s.catatan[n]?.length ? `\n   ⚠️ ${s.catatan[n].join(' | ')}` : ''}`),
-    `Gemini: ${otak.active ? `aktif, ${otak.rules().length} aturan gaya` : 'belum ada GEMINI_API_KEY (pesan tetap jalan tanpa komentar)'}`
+    `**Agen:** ${s.adaKunci ? s.model : '⚠️ GEMINI_API_KEY belum diisi'} • ${s.pakai}/${s.cfg.maksHari} permintaan hari ini`,
+    ...saluranLib.NAMA.map((n) => [`• ${n}: ${s.cfg.channel[n] ? `<#${s.cfg.channel[n]}>` : `belum diisi (CHANNEL_${n.toUpperCase()}_ID)`}`,
+      ...(s.catatan[n] || []).map((g) => `   ⚠️ ${g}`), ...(s.jejak[n] || []).slice(-3).map((x) => `   ↳ ${x}`)].join('\n'))
   ].join('\n').slice(0, 1900));
 }
 
@@ -2807,10 +2810,10 @@ const commands = [
     .addSubcommand((s) => s.setName('status').setDescription('Lihat status dan kendala'))
     .addSubcommand((s) => s.setName('kirim').setDescription('Ambil data dan kirim sekarang')
       .addStringOption((o) => o.setName('nama').setDescription('Saluran').setRequired(true)
-        .addChoices(...saluranLib.NAMA.map((n) => ({ name: n, value: n })))))
-    .addSubcommand((s) => s.setName('cek').setDescription('Lihat apa yang terbaca bot di satu sumber')
-      .addStringOption((o) => o.setName('sumber').setDescription('Sumber data').setRequired(true)
-        .addChoices(...Object.entries(sites.SUMBER).map(([value, x]) => ({ name: x.nama, value })))))
+        .addChoices(...saluranLib.NAMA.map((n) => ({ name: n, value: n }))))
+      .addStringOption((o) => o.setName('topik').setDescription('Opsional: mis. bahas LINK dari semua sisi').setMaxLength(300)))
+    .addSubcommand((s) => s.setName('cek').setDescription('Lihat apa yang terbaca bot di satu halaman')
+      .addStringOption((o) => o.setName('url').setDescription('Alamat halaman').setRequired(true)))
     .addSubcommand((s) => s.setName('on').setDescription('Nyalakan kiriman otomatis'))
     .addSubcommand((s) => s.setName('off').setDescription('Jeda kiriman otomatis')),
   new SlashCommandBuilder().setName('riset').setDescription('Riset koin: baca berita & data (khusus owner)')
