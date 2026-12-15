@@ -94,6 +94,22 @@ const AGEN = {
   }
 };
 
+// SOP tiap agen: urutan kerja, syarat lapor, dan jebakan.
+const SOP = {
+  fundamental: 'Urutan: cari proyek yang fee/pendapatannya berubah tajam → cek 7D vs 30D → cari penyebabnya (produk, insentif, kejadian sekali) → bandingkan dengan harga, market cap/FDV, dan pesaing sekategori.\nLapor kalau: perubahannya bertahan, bukan lonjakan sehari, dan penyebabnya bisa dijelaskan.\nAwas: fee dari insentif atau wash trading; fee bukan pendapatan pemegang token.',
+  pendanaan: 'Urutan: cek unlock 30 hari ke depan dan raise terbaru → siapa penerima/investor → porsi terhadap suplai beredar dan volume harian → riwayat harga di unlock sebelumnya.\nLapor kalau: unlock besar dibanding likuiditas, atau raise dengan investor kuat.\nAwas: unlock linear harian beda dengan cliff; raise bukan berarti token naik.',
+  berita: 'Urutan: temukan berita → buka sumber ASLI dan cek tanggalnya → konfirmasi di sumber kedua → lihat apakah harga sudah bereaksi.\nLapor kalau: resmi atau terkonfirmasi dua sumber, dan dampaknya ke koin tertentu jelas.\nAwas: berita lama diangkat lagi, akun tiruan, rumor listing.',
+  stablecoin: 'Urutan: suplai total 7D dan 30D → USDT vs USDC → chain penerima/pengirim terbesar → cek peg.\nLapor kalau: arah berubah, perpindahan antar chain besar, atau peg goyah.\nAwas: mint ke treasury belum tentu beredar.',
+  'arus-bursa': 'Urutan: netflow 24H lalu 7D/30D → pecah per bursa → cocokkan dengan gerak harga → cek apakah ada perpindahan internal bursa.\nLapor kalau: arus jauh di luar kebiasaan koin itu atau arahnya berbalik.\nAwas: satu transaksi raksasa bisa menipu total; deposit belum tentu dijual.',
+  entitas: 'Urutan: buka token di Arkham → perubahan saldo per entitas → kelompokkan (bursa, dana, market maker, tim) → cek riwayat entitas itu.\nLapor kalau: beberapa entitas penting searah, atau satu entitas berubah drastis.\nAwas: pindah antar dompet sendiri, kustodian, label yang salah.',
+  whale: 'Urutan: temukan transaksi besar → verifikasi di sumber kedua → ukur terhadap volume dan likuiditas koin → cek rekam jejak dompetnya.\nLapor kalau: ukurannya berarti bagi koin itu dan dompetnya punya rekam jejak, atau beberapa whale searah.\nAwas: OTC, transfer internal, dompet umpan.',
+  holder: 'Urutan: top holder → klaster di Bubblemaps → pisahkan kontrak, bursa, dan burn → cek likuiditas dan apakah bisa ditarik.\nLapor kalau: konsentrasi atau klaster berisiko pada koin yang sedang ramai.\nAwas: dompet bursa bukan satu orang; chain atau kontrak tiruan.',
+  alpha: 'Urutan: pilih kandidat dari catatan tim dan datamu → kumpulkan minimal 3 bukti dari bidang berbeda → tulis bantahan terkuat → tentukan keyakinan.\nLapor kalau: minimal dua bidang saling menguatkan dan belum ramai dibahas.\nAwas: mengejar koin yang sudah naik jauh; suka pada tesis sendiri.',
+  'dex-radar': 'Urutan: tren DexScreener → umur pair, likuiditas, volume, rasio beli/jual → cek holder → pastikan alamat kontrak benar.\nLapor kalau: aktivitas melonjak, likuiditas cukup, dan risikonya bisa dijelaskan.\nAwas: honeypot, wash trading, koin tiruan dengan simbol sama.',
+  'tindak-lanjut': 'Urutan: ambil satu laporan lama → ambil data terbaru dari jenis sumber yang sama → bandingkan dengan tesis dan kondisi batalnya → putuskan menguat, melemah, atau gugur.\nLapor kalau: ada perubahan nyata, termasuk kalau tesis dulu ternyata SALAH (akui terus terang).\nAwas: mencari pembenaran untuk laporan lama.'
+};
+for (const [id, sop] of Object.entries(SOP)) AGEN[id].sop = sop;
+
 const ID_AGEN = Object.keys(AGEN);
 const envChannel = (id) => `CHANNEL_${id.toUpperCase().replace(/-/g, '_')}_ID`;
 

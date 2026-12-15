@@ -2657,7 +2657,7 @@ async function cmdSaluran(i) {
   }
   const s = saluran.status();
   const baris = [
-    `**Kiriman otomatis:** ${s.on ? '🟢 Hidup, kerja terus' : '⏸️ Dijeda'} • tiap agen ≥ ${s.jarakMenit} menit • putaran terakhir ${agoMenit(s.terakhir)}`,
+    `**Kiriman otomatis:** ${s.on ? `🟢 Hidup • sedang bekerja: ${s.bekerja.join(', ') || 'tidak ada'} • radar hari ini ${s.radarHariIni}x` : '⏸️ Dijeda'} • tiap agen ≥ ${s.jarakMenit} menit • putaran terakhir ${agoMenit(s.terakhir)}`,
     `**Agen:** ${s.adaKunci ? `${s.model} • ${s.kunci} kunci` : '⚠️ GEMINI_API_KEY belum diisi'} • ${s.pakai}/${s.maks} permintaan hari ini • ${s.agen.length} agen spesialis`,
     ...s.agen.map((a) => `• **${a.nama}** (${a.id}) → ${a.channel ? `<#${a.channel}>` : `⚠️ belum ada channel (CHANNEL_${a.saluran.toUpperCase()}_ID)`} • ${a.t ? `${agoMenit(a.t)}, ${a.total || 0} laporan` : 'belum jalan'}${a.catatan.length ? `\n   ⚠️ ${a.catatan[0].slice(0, 120)}` : ''}`)
   ];
