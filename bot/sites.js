@@ -80,23 +80,34 @@ return JSON.stringify({teks:(document.body.innerText||'').slice(0,2500),tautan:t
 const PILIH = (b) => `var L=__blok(),J=${J(String(b.judul))},N=${Number(b.no)},K=${J(String(b.jenis))};
 var B=L.filter(function(x){return x.no===N&&x.judul===J;})[0]||L.filter(function(x){return x.judul===J&&x.jenis===K;})[0]||L.filter(function(x){return x.judul===J;})[0];`;
 
-// Gulir ke bagian itu (dijalankan sebelum foto, supaya grafik sempat tampil)
-const gulirBlok = (b) => `(function(){${BLOK}${PILIH(b)}if(B){var p=document.createElement('div');p.style.cssText='height:1600px;width:1px';document.body.appendChild(p);B.el.scrollIntoView({block:'start'});window.scrollBy(0,-90);}})();`;
+// Gulir ke bagian itu (dijalankan sebelum foto, supaya grafik sempat tampil).
+// Kalau halaman memakai kotak gulir di dalam (bukan jendela utama), kotak itu yang digulir.
+// Juga menaruh kotak penanda 8x8 magenta di margin kiri-atas bagian itu: dari bentuknya di foto, png.js tahu apakah gambar tertarik.
+const gulirBlok = (b) => `(function(){${BLOK}${PILIH(b)}if(B){var p=document.createElement('div');p.style.cssText='height:1600px;width:1px';document.body.appendChild(p);B.el.scrollIntoView({block:'start'});window.scrollBy(0,-60);
+var t=B.el.getBoundingClientRect().top;if(t<10||t>200){var a=B.el.parentElement;while(a&&a!==document.body){var cs=getComputedStyle(a);if(/(auto|scroll)/.test(cs.overflowY)&&a.scrollHeight>a.clientHeight+20){a.scrollTop+=B.el.getBoundingClientRect().top-60;break;}a=a.parentElement;}}
+var q=B.el.getBoundingClientRect(),L=q.left-9,T=q.top-9,o=document.getElementById('__penanda');if(o)o.remove();
+if(L>=1&&T>=1){var d=document.createElement('div');d.id='__penanda';d.style.cssText='position:fixed;left:'+L+'px;top:'+T+'px;width:8px;height:8px;background:#ff00ff;margin:0;padding:0;border:0;z-index:2147483647;pointer-events:none';document.body.appendChild(d);}}})();`;
 
-// Kotak potong bagian itu + teks yang BENAR-BENAR ada di dalam foto
+// Kotak potong bagian itu + teks yang BENAR-BENAR ada di dalam foto.
+// Bagian bawah yang kosong dibuang; atas/bawah: true kalau bagian itu terpotong oleh tepi layar.
 function potretBlok(b) {
   return `(function(){${BLOK}${PILIH(b)}
 if(!B)return JSON.stringify({rect:null,teks:''});
 var W=innerWidth,H=innerHeight,r=B.el.getBoundingClientRect(),x0=r.left,y0=r.top,x1=r.right,y1=r.bottom,judulLuar=null;
 if(B.luar){var q=B.luar.getBoundingClientRect();if(q.bottom<=r.top+5&&r.top-q.bottom<90&&q.top>=0){judulLuar=B.luar;y0=q.top;x0=Math.min(x0,q.left);}}
-x0=Math.max(0,x0-10);y0=Math.max(0,y0-10);x1=Math.min(W,x1+10);y1=Math.min(H,y1+10,y0+1100);
+var atas=y0<-2,bawah=r.bottom>H+2;
+var isi=-1,wk=document.createTreeWalker(B.el,NodeFilter.SHOW_TEXT),nn;
+while((nn=wk.nextNode())){if(!nn.textContent.trim())continue;var rg=document.createRange();rg.selectNodeContents(nn);var cc=rg.getBoundingClientRect();if(cc.width&&cc.height&&cc.top<H&&cc.bottom>isi)isi=cc.bottom;}
+[].slice.call(B.el.querySelectorAll('canvas,svg,img')).forEach(function(c){var u=c.getBoundingClientRect();if(u.width>=40&&u.height>=40&&u.top<H&&u.bottom>isi)isi=u.bottom;});
+if(isi>0&&isi+14<y1)y1=isi+14;
+x0=Math.max(0,x0-10);y0=Math.max(0,y0-10);x1=Math.min(W,x1+10);y1=Math.min(H,y1+10,y0+1300);
 if(x1-x0<280||y1-y0<110)return JSON.stringify({rect:null,teks:''});
-var out='',atas=null;
+var out='',pos=null;
 [judulLuar,B.el].forEach(function(root){if(!root)return;var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),n;
  while((n=w.nextNode())){var s=n.textContent.replace(/\\s+/g,' ').trim();if(!s)continue;var g=document.createRange();g.selectNodeContents(n);var c=g.getBoundingClientRect();
   if(!c.width||c.left+c.width/2<x0||c.left+c.width/2>x1||c.top+c.height/2<y0||c.top+c.height/2>y1)continue;
-  out+=(atas===null?'':Math.abs(c.top-atas)<6?' ':'\\n')+s;atas=c.top;}});
-return JSON.stringify({rect:{fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H},teks:out.slice(0,3500)});})()`;
+  out+=(pos===null?'':Math.abs(c.top-pos)<6?' ':'\\n')+s;pos=c.top;}});
+return JSON.stringify({rect:{fx:x0/W,fy:y0/H,fw:(x1-x0)/W,fh:(y1-y0)/H},teks:out.slice(0,3500),atas:atas,bawah:bawah});})()`;
 }
 
 // Klik pilihan rentang waktu (hanya tombol seperti 24H / 7D / 30D)

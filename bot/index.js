@@ -2609,7 +2609,8 @@ const saluran = saluranLib.create({
   env,
   dataDir: DATA_DIR,
   rules: () => otak.rules(),
-  send: async (nama, channelId, payload) => (await getTextChannel(channelId, `CHANNEL_${nama.toUpperCase()}_ID`)).send(payload)
+  peringatan: (teks) => notifyOwner(teks.slice(0, 1900)), // agen otomatis yang gagal → owner dikabari (channel log atau DM)
+  send: async (agen, channelId, payload) => (await getTextChannel(channelId, `CHANNEL_${agen.toUpperCase().replace(/-/g, '_')}_ID atau CHANNEL_${saluranLib.AGEN[agen].saluran.toUpperCase()}_ID`)).send(payload)
 });
 
 const agoMenit = (t) => (t ? `${Math.round((Date.now() - t) / 60_000)} menit lalu` : 'belum pernah');
@@ -2643,22 +2644,24 @@ async function cmdSaluran(i) {
   if (sub === 'kirim') {
     const nama = i.options.getString('nama', true);
     const topik = i.options.getString('topik') || '';
-    const adaChannel = Boolean(saluran.cfg.channel[nama]);
-    await i.editReply(`🔍 Agen sedang menyelidiki **${nama}**${topik ? `: ${topik.slice(0, 200)}` : ''}. Bisa 5-10 menit...`);
+    const channelId = saluran.channelDari(nama);
+    const adaChannel = Boolean(channelId);
+    await i.editReply(`🔍 Agen **${nama}** sedang menyelidiki${topik ? `: ${topik.slice(0, 200)}` : ''}. Bisa 5-10 menit...`);
     // channel belum diisi → hasilnya ditampilkan ke kamu saja
     const r = await saluran.jalankan(nama, { topik, paksa: Boolean(topik), tujuan: adaChannel ? undefined : (isi) => i.followUp({ ...isi, flags: MessageFlags.Ephemeral }) });
-    const hasil = [`Selesai: ${r.terkirim} laporan ${adaChannel ? `ke <#${saluran.cfg.channel[nama]}>` : '(channel belum diisi, hanya kamu yang lihat)'}.`,
+    const siapa = r.agen ? `${saluranLib.AGEN[r.agen].nama} (${r.agen})` : nama;
+    const hasil = [`${siapa}: ${r.terkirim} laporan ${adaChannel ? `ke <#${channelId}>` : '(channel belum diisi, hanya kamu yang lihat)'}.`,
       ...r.gagal.map((g) => `⚠️ ${g}`), '', 'Langkah agen:', ...r.jejak.slice(-10).map((x) => `• ${x}`)].join('\n').slice(0, 1900);
     // token balasan Discord habis setelah 15 menit
     return i.editReply(hasil).catch((e) => console.warn(`Saluran: balasan kedaluwarsa (${e.message})`));
   }
   const s = saluran.status();
-  return i.editReply([
-    `**Kiriman otomatis:** ${s.on ? '🟢 Hidup' : '⏸️ Dijeda'} • tiap ${s.cfg.jam} jam • terakhir ${agoMenit(s.terakhir)}`,
-    `**Agen:** ${s.adaKunci ? s.model : '⚠️ GEMINI_API_KEY belum diisi'} • ${s.pakai}/${s.cfg.maksHari} permintaan hari ini`,
-    ...saluranLib.NAMA.map((n) => [`• ${n}: ${s.cfg.channel[n] ? `<#${s.cfg.channel[n]}>` : `belum diisi (CHANNEL_${n.toUpperCase()}_ID)`}`,
-      ...(s.catatan[n] || []).map((g) => `   ⚠️ ${g}`), ...(s.jejak[n] || []).slice(-3).map((x) => `   ↳ ${x}`)].join('\n'))
-  ].join('\n').slice(0, 1900));
+  const baris = [
+    `**Kiriman otomatis:** ${s.on ? '🟢 Hidup, kerja terus' : '⏸️ Dijeda'} • tiap agen ≥ ${s.jarakMenit} menit • putaran terakhir ${agoMenit(s.terakhir)}`,
+    `**Agen:** ${s.adaKunci ? `${s.model} • ${s.kunci} kunci` : '⚠️ GEMINI_API_KEY belum diisi'} • ${s.pakai}/${s.maks} permintaan hari ini • ${s.agen.length} agen spesialis`,
+    ...s.agen.map((a) => `• **${a.nama}** (${a.id}) → ${a.channel ? `<#${a.channel}>` : `⚠️ belum ada channel (CHANNEL_${a.saluran.toUpperCase()}_ID)`} • ${a.t ? `${agoMenit(a.t)}, ${a.total || 0} laporan` : 'belum jalan'}${a.catatan.length ? `\n   ⚠️ ${a.catatan[0].slice(0, 120)}` : ''}`)
+  ];
+  return i.editReply(baris.join('\n').slice(0, 1950));
 }
 
 async function cmdRiset(i) {
@@ -2806,11 +2809,12 @@ const commands = [
 
   new SlashCommandBuilder().setName('laporan').setDescription('Ringkasan omzet, member aktif, dan perpanjangan (khusus owner)'),
 
-  new SlashCommandBuilder().setName('saluran').setDescription('Saluran riset, onchain, alpha (khusus owner)')
+  new SlashCommandBuilder().setName('saluran').setDescription('Agen spesialis riset, onchain, alpha (khusus owner)')
     .addSubcommand((s) => s.setName('status').setDescription('Lihat status dan kendala'))
     .addSubcommand((s) => s.setName('kirim').setDescription('Ambil data dan kirim sekarang')
-      .addStringOption((o) => o.setName('nama').setDescription('Saluran').setRequired(true)
-        .addChoices(...saluranLib.NAMA.map((n) => ({ name: n, value: n }))))
+      .addStringOption((o) => o.setName('nama').setDescription('Agen atau saluran').setRequired(true)
+        .addChoices(...saluranLib.ID_AGEN.map((id) => ({ name: `${saluranLib.AGEN[id].nama} (${saluranLib.AGEN[id].saluran})`.slice(0, 100), value: id })),
+          ...saluranLib.NAMA.map((n) => ({ name: `semua agen ${n} (bergantian)`, value: n }))))
       .addStringOption((o) => o.setName('topik').setDescription('Opsional: mis. bahas LINK dari semua sisi').setMaxLength(300)))
     .addSubcommand((s) => s.setName('cek').setDescription('Lihat apa yang terbaca bot di satu halaman')
       .addStringOption((o) => o.setName('url').setDescription('Alamat halaman').setRequired(true)))
