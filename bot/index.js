@@ -2988,7 +2988,8 @@ async function main() {
   await client.login(CFG.token);
 }
 
-if (require.main === module) {
+// Di APK, index.js dimuat oleh main.js (bukan dijalankan langsung), jadi harus tetap login.
+if (require.main === module || require.main?.filename === require('node:path').join(__dirname, 'main.js')) {
   main().catch((err) => {
     console.error('❌ Bot gagal start:', explain(err));
     if (/disallowed intents/i.test(String(err?.message))) {
