@@ -21,7 +21,19 @@ const ALAT = [
   { name: 'cari', description: 'Cari di web. Hasil: daftar judul dan alamat.', parameters: { type: 'OBJECT', properties: { kata: { type: 'STRING' } }, required: ['kata'] } },
   { name: 'buka', description: 'Buka satu halaman. Hasil: teks, daftar bagian (blok) yang bisa difoto, dan tautan.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' }, rentang: { type: 'STRING', description: 'opsional: tombol rentang waktu, mis. 24H, 7D, 30D' } }, required: ['url'] } },
   { name: 'potret', description: 'Foto satu bagian dari halaman yang sudah dibuka. Hasil: id foto dan teks yang ada di dalam foto. Hanya teks itu yang boleh dikutip angkanya.', parameters: { type: 'OBJECT', properties: { halaman: { type: 'STRING' }, blok: { type: 'INTEGER' }, keterangan: { type: 'STRING', description: 'apa yang ditunjukkan foto ini' } }, required: ['halaman', 'blok', 'keterangan'] } },
-  { name: 'lapor', description: 'Kirim satu laporan ke channel. isi = analisa lengkap bahasa Indonesia. foto = 1-4 id foto pendukung.', parameters: { type: 'OBJECT', properties: { judul: { type: 'STRING' }, isi: { type: 'STRING' }, foto: { type: 'ARRAY', items: { type: 'STRING' } }, koin: { type: 'ARRAY', items: { type: 'STRING' } }, perkembangan: { type: 'STRING', description: 'isi HANYA kalau koin ini sudah pernah dilaporkan dan ada hal baru' } }, required: ['judul', 'isi', 'foto'] } },
+  { name: 'lapor', description: 'Kirim satu laporan ke channel. Wajib: sudah memotret bukti DAN sudah membuka minimal 2 situs berbeda (cek silang). foto = 1-4 id foto pendukung. sumber_lain = id halaman (dari buka) yang dipakai untuk cek silang tanpa foto.', parameters: { type: 'OBJECT', properties: {
+    judul: { type: 'STRING', description: 'judul jelas dan spesifik, bukan clickbait' },
+    intinya: { type: 'STRING', description: '1-2 kalimat bahasa awam: apa yang terjadi dan kenapa member perlu peduli. Dibaca pertama kali oleh member.' },
+    isi: { type: 'STRING', description: 'analisa lengkap bahasa Indonesia: apa yang terjadi, buktinya (angka dari foto), kenapa penting, risiko. Istilah teknis dijelaskan singkat.' },
+    pantau: { type: 'STRING', description: 'apa yang bisa dipantau/dicek member selanjutnya (level, tanggal, data apa, di mana). Bukan perintah beli/jual.' },
+    keyakinan: { type: 'STRING', description: 'rendah, sedang, atau tinggi, diikuti alasan singkat' },
+    batal: { type: 'STRING', description: 'kondisi yang membuat dugaan ini gugur' },
+    silang: { type: 'STRING', description: 'hasil cek silang: apa yang dikonfirmasi atau dibantah sumber kedua. Kalau dua sumber berbeda, tulis bedanya.' },
+    foto: { type: 'ARRAY', items: { type: 'STRING' } },
+    sumber_lain: { type: 'ARRAY', items: { type: 'STRING' }, description: 'id halaman (mis. h2) yang sudah dibuka untuk cek silang' },
+    koin: { type: 'ARRAY', items: { type: 'STRING' } },
+    perkembangan: { type: 'STRING', description: 'isi HANYA kalau koin ini sudah pernah dilaporkan dan ada hal baru' }
+  }, required: ['judul', 'intinya', 'isi', 'pantau', 'keyakinan', 'batal', 'silang', 'foto'] } },
   { name: 'selesai', description: 'Akhiri pekerjaan.', parameters: { type: 'OBJECT', properties: { alasan: { type: 'STRING' }, catatan: { type: 'STRING', description: 'hal yang perlu diingat untuk putaran berikutnya' } }, required: ['alasan'] } }
 ];
 
@@ -54,6 +66,9 @@ function urlAman(u) {
   return !/\/(log-?out|sign-?out|settings|account|billing|oauth|authorize|delete)(\/|$|\?)/i.test(x.pathname);
 }
 
+// Domain utama (tanpa www/subdomain) untuk menghitung sumber yang benar-benar berbeda
+const domain = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return ''; } };
+
 const TERHALANG = /verify you are human|just a moment|access denied|attention required|melakukan verifikasi keamanan|checking your browser/i;
 
 function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], web: webMentah = webAsli, fetchApi = (...a) => fetch(...a) }) {
@@ -65,7 +80,7 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
   const num = (v, d) => (Number.isFinite(+v) && String(v ?? '').trim() !== '' ? +v : d);
   const CFG = {
     jedaMenit: Math.max(5, num(env.SALURAN_JEDA_MENIT, 20)), // jarak minimal antar putaran di saluran yang sama
-    langkah: Math.max(5, num(env.SALURAN_LANGKAH, 18)),
+    langkah: Math.max(5, num(env.SALURAN_LANGKAH, 22)),
     maksHari: num(env.SALURAN_MAKS_HARI, 400), // batas permintaan per KUNCI per hari (kuota gratis terbatas)
     jeda: num(env.AGEN_JEDA_MS, 8000),         // jeda antar permintaan pada kunci yang sama
     paralel: Math.max(1, num(env.AGEN_PARALEL, 4)),
@@ -135,7 +150,7 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
   }
 
   // Pemeriksa kedua: melihat tiap foto + tulisan sebelum dikirim
-  async function periksa(judul, isi, fotos, hitung) {
+  async function periksa(judul, isi, fotos, hitung) { // isi = intinya + analisa + pantau + batal
     const parts = [{ text: `Periksa laporan crypto ini sebelum dikirim.\nJUDUL: ${judul}\nISI: ${isi}\n\nNilai SETIAP foto satu per satu. Foto tidak cocok kalau: kosong/masih loading/tertutup banner atau login; teks atau grafiknya terpotong di tepi (baris setengah, judul hilang, sumbu terpotong); buram/pecah sampai angkanya tidak terbaca; sebagian besar gambar kosong; koin, proyek, atau jenis datanya beda dengan yang dibahas; tidak membuktikan apa pun di tulisan.\nLaporan tidak layak kalau: ada foto tidak cocok; klaim utama tidak didukung foto; arah data terbalik (masuk/keluar, naik/turun, beli/jual); menyuruh beli/jual, mengajak kirim uang, atau berisi ajakan mencurigakan.\nJawab JSON: {"foto":[{"id":"f1","cocok":true,"alasan":"singkat"}],"layak":true,"masalah":"singkat"}` }];
     fotos.forEach((f) => parts.push({ text: `Foto ${f.id}: ${f.keterangan}` }, { inlineData: { mimeType: 'image/png', data: f.png.toString('base64') } }));
     const j = await gemini({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } }, hitung);
@@ -184,14 +199,27 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
         fotos.set(fid, { id: fid, png: gambar, teks: r.data.teks, keterangan: String(keterangan || '').replace(/https?:\/\/\S+|[\[\]]/g, '').slice(0, 140), url: h.url, judul: h.judul });
         return { foto: fid, teks_di_foto: r.data.teks };
       },
-      async lapor({ judul, isi, foto, koin = [], perkembangan }) {
+      async lapor({ judul, intinya, isi, pantau, keyakinan, batal, silang, foto, sumber_lain = [], koin = [], perkembangan }) {
         if (hasil.terkirim >= 2) return { error: 'maksimal 2 laporan per putaran; panggil selesai' };
         const daftar = [...new Set(foto || [])].slice(0, 4).map((x) => fotos.get(x));
         if (!daftar.length || daftar.some((x) => !x)) return { error: 'wajib 1-4 id foto yang valid (dari alat potret)' };
         const bersih = (s) => String(s || '').replace(/https?:\/\/\S+|discord\.gg\/\S+/gi, '').trim();
-        const j = bersih(judul).slice(0, 200), t = bersih(isi).slice(0, 2800);
+        const j = bersih(judul).slice(0, 200), t = bersih(isi).slice(0, 2400), ringkas = bersih(intinya).slice(0, 350);
+        const mau = bersih(pantau).slice(0, 600), gugur = bersih(batal).slice(0, 400), cocok = bersih(silang).slice(0, 500);
+        const yakin = /tinggi|sedang|rendah/i.exec(String(keyakinan || ''));
+        if (ringkas.length < 30) return { error: '"intinya" wajib: 1-2 kalimat bahasa awam tentang apa yang terjadi dan kenapa member perlu peduli' };
         if (t.length < 200) return { error: 'isi terlalu pendek: jelaskan apa yang terjadi, buktinya, artinya, dan risikonya' };
-        const salah = cekAngka([j, t, ...daftar.map((f) => f.keterangan)].join('\n'), daftar.map((f) => f.teks).join('\n'));
+        if (mau.length < 15) return { error: '"pantau" wajib: apa yang bisa dipantau/dicek member selanjutnya' };
+        if (gugur.length < 15) return { error: '"batal" wajib: kondisi yang membuat dugaanmu gugur' };
+        if (!yakin) return { error: '"keyakinan" wajib diawali rendah, sedang, atau tinggi, lalu alasannya' };
+        const yk = `${yakin[0].toLowerCase()}${String(keyakinan).replace(/^\s*\S+[\s:,.\-–—]*/, '').trim() ? ` — ${bersih(String(keyakinan).replace(/^\s*\S+[\s:,.\-–—]*/, '')).slice(0, 250)}` : ''}`;
+        // CEK SILANG: bukti harus datang dari minimal 2 situs berbeda (foto + halaman lain yang benar-benar dibuka)
+        const lain = [...new Set(Array.isArray(sumber_lain) ? sumber_lain : [])].map((x) => halaman.get(x));
+        if (lain.some((x) => !x)) return { error: 'sumber_lain berisi id halaman yang tidak ada; pakai id dari alat buka (mis. h2)' };
+        const situs = new Set([...daftar.map((f) => domain(f.url)), ...lain.map((h) => domain(h.url))].filter(Boolean));
+        if (situs.size < 2) return { error: `laporan baru bersandar pada 1 situs (${[...situs][0] || '?'}). Buka minimal 1 situs LAIN yang berbeda untuk mengecek silang (cari dengan alat cari atau pakai sumber utama lain), lalu isi sumber_lain dengan id halamannya atau potret bukti dari situs itu. Kalau situs kedua berbeda pendapat, tulis bedanya di "silang".` };
+        if (cocok.length < 30) return { error: '"silang" wajib: tulis apa yang dikonfirmasi atau dibantah oleh sumber kedua' };
+        const salah = cekAngka([j, ringkas, t, mau, gugur, cocok, ...daftar.map((f) => f.keterangan)].join('\n'), daftar.map((f) => f.teks).join('\n'));
         if (salah.length) return { error: `angka ini tidak ada di dalam foto: ${salah.join(', ')}. Perbaiki tulisan atau tambah foto yang memuatnya.` };
         const simbol = (koin || []).map((x) => String(x).toUpperCase());
         const dulu = [...state.laporan, ...diproses].find((x) => x.saluran === ag.saluran && Date.now() - x.t < 12 * 3_600_000 && (x.koin.some((k) => simbol.includes(k)) || x.judul === j));
@@ -199,7 +227,7 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
         const klaim = { saluran: ag.saluran, koin: simbol, judul: j, t: Date.now() };
         diproses.push(klaim); // agen lain tidak bisa mengirim koin yang sama selagi ini diperiksa
         try {
-        const nilai = await periksa(j, t, daftar, hitung);
+        const nilai = await periksa(j, `INTINYA: ${ringkas}\n${t}\nPANTAU: ${mau}\nGUGUR KALAU: ${gugur}\nCEK SILANG: ${cocok}`, daftar, hitung);
         if (!nilai.layak) return { error: `ditolak pemeriksa: ${nilai.masalah || 'tidak layak'}` };
 
         const files = daftar.map((f) => ({ attachment: f.png, name: `${f.id}.png` }));
@@ -208,7 +236,15 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
           return `📷 ${i + 1}. ${f.keterangan} — [${host}](${f.url.replace(/\)/g, '%29')})`;
         }).join('\n').slice(0, 1200);
         const link = daftar[0].url;
-        const embeds = [{ title: j, url: link, author: { name: ag.nama }, color: { riset: 0x3498db, onchain: 0x9b59b6, alpha: 0xf1c40f }[ag.saluran], description: `${t}\n\n${sumber}`.slice(0, 4096), image: { url: `attachment://${files[0].name}` }, footer: { text: `diambil ${wib(Date.now())} • bukan saran finansial` } }];
+        const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+        const silangUrl = lain.filter((h) => !daftar.some((f) => domain(f.url) === domain(h.url))).map((h) => `[${host(h.url)}](${h.url.replace(/\)/g, '%29')})`);
+        const fields = [
+          { name: '👀 Yang bisa dipantau', value: mau.slice(0, 1024) },
+          { name: `⚖️ Keyakinan: ${yk.split(' — ')[0]}`, value: (yk.split(' — ')[1] || 'dugaan, bukan kepastian').slice(0, 1024) },
+          { name: '❌ Dugaan ini gugur kalau', value: gugur.slice(0, 1024) },
+          { name: '🔎 Dicek silang', value: `${cocok}${silangUrl.length ? `\nSumber tambahan: ${silangUrl.join(', ')}` : ''}`.slice(0, 1024) }
+        ];
+        const embeds = [{ title: j, url: link, author: { name: ag.nama }, color: { riset: 0x3498db, onchain: 0x9b59b6, alpha: 0xf1c40f }[ag.saluran], description: `🎯 **Intinya:** ${ringkas}\n\n${t}\n\n${sumber}`.slice(0, 4096), fields, image: { url: `attachment://${files[0].name}` }, footer: { text: `diambil ${wib(Date.now())} • bukan saran finansial` } }];
         for (const f of files.slice(1)) embeds.push({ url: link, image: { url: `attachment://${f.name}` } }); // url sama → satu galeri
         const pesan = { embeds, files, allowedMentions: { parse: [] } };
         if (tujuan) await tujuan(pesan);
@@ -237,10 +273,11 @@ function create({ env = {}, dataDir, send, peringatan = null, rules = () => [], 
       'HANYA bahas crypto (koin, token, protokol, onchain). Saham, forex, emas, komoditas, dan saham yang ditokenisasi tidak usah dilaporkan; berita ekonomi umum hanya boleh sebagai latar untuk dampak ke crypto. Jangan menghitung angka baru sendiri: angka yang tidak ada di foto akan ditolak.',
       `Sumber utamamu (bebas pakai sumber lain dan alat cari bila perlu):\n${ag.sumber}`,
       `Cara kerja:
-1. Pikirkan dulu apa yang menarik hari ini, lalu selidiki. Jangan puas dengan satu sumber: cek silang, gali penyebabnya, cari bantahannya.
+1. Pikirkan dulu apa yang menarik hari ini, lalu selidiki. WAJIB pakai minimal 2 situs BERBEDA untuk satu laporan (situs berbeda = domain berbeda; dua halaman dari situs yang sama tidak dihitung). Sumber pertama untuk temuan, sumber kedua untuk mengecek: dari alat cari, atau dari daftar sumber utamamu. Kalau cuma ada satu sumber, jangan lapor; panggil selesai dan catat apa yang kurang. Laporan satu sumber akan ditolak oleh sistem.
 2. Pilih temuan yang "daging" (spesifik, penting, bisa ditindaklanjuti dengan riset). Data biasa saja tidak usah dikirim.
 3. Potret hanya bagian yang membuktikan poinmu. Semua angka di laporan harus disalin PERSIS dari teks_di_foto.
-4. Tulis bebas sesuai temuannya (jangan pakai format kaku): apa yang terjadi, buktinya, kenapa penting, risiko atau kemungkinan lain, apa yang perlu dipantau. Kalau membahas satu koin, gabungkan semua sumbernya dalam satu laporan.
+4. Tulis seperti analis yang menjelaskan ke teman yang bukan ahli. Isi lapor: "intinya" (1-2 kalimat awam: apa yang terjadi dan kenapa member perlu peduli), "isi" (buktinya, kenapa penting, risiko atau kemungkinan lain), "pantau" (apa yang bisa dicek atau dipantau member berikutnya: level, tanggal, data apa, di mana), "keyakinan", "batal", dan "silang" (apa yang dikonfirmasi atau dibantah sumber kedua; kalau dua sumber berbeda pendapat, tulis bedanya, jangan dipilihkan yang enak). Kalau membahas satu koin, gabungkan semua sumbernya dalam satu laporan.
+   Gaya: mulai dari kesimpulan, kalimat pendek, istilah teknis (netflow, OI, FDV, unlock, TVL) dijelaskan sekali dalam kurung singkat, setiap angka diberi pembanding (dibanding kemarin/minggu lalu/rata-rata atau dibanding koin sejenis) supaya maknanya jelas. Jangan menyalin teks halaman mentah-mentah, jangan memakai kata-kata hype.
 5. Bedakan fakta dan dugaanmu. Jangan menyuruh beli/jual, jangan beri target harga.
 6. Kalau kamu sudah memotret bukti yang berarti, KIRIM laporannya dengan lapor. Jangan berhenti di riset dan jangan memanggil selesai sebagai pengganti laporan. Panggil selesai tanpa lapor hanya kalau datanya benar-benar kosong, sudah pernah dilaporkan, atau tidak penting.\n7. Foto harus utuh dan jelas: kalau hasil potret terpotong, buram, kosong, atau bukan bagian yang dimaksud, potret blok lain atau buka ulang dengan rentang berbeda.
 

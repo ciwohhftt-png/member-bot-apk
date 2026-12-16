@@ -73,7 +73,7 @@ function baca() {
 var seen={},tautan=[];
 [].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){var t=(a.innerText||'').replace(/\\s+/g,' ').trim();
  if(tautan.length<20&&t.length>1&&t.length<90&&/^https?:/.test(a.href)&&!seen[a.href]){seen[a.href]=1;tautan.push([t,a.href]);}});
-return JSON.stringify({teks:(document.body.innerText||'').slice(0,2500),tautan:tautan,
+return JSON.stringify({teks:(document.body.innerText||'').slice(0,5000),tautan:tautan,
  blok:__blok().map(function(b){return {no:b.no,judul:b.judul,jenis:b.jenis,cuplikan:b.teks.slice(0,450)};})});})()`;
 }
 
