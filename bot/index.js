@@ -42,6 +42,7 @@ const PAY = require('./payments');
 const U = require('./util');
 const web = require('./web.js');
 const saluranLib = require('./saluran.js');
+const briefLib = require('./brief.js');
 const otakLib = require('./otak.js');
 const sites = require('./sites.js');
 const { riset } = require('./riset.js');
@@ -2613,6 +2614,24 @@ const saluran = saluranLib.create({
   send: async (agen, channelId, payload) => (await getTextChannel(channelId, `CHANNEL_${agen.toUpperCase().replace(/-/g, '_')}_ID atau CHANNEL_${saluranLib.AGEN[agen].saluran.toUpperCase()}_ID`)).send(payload)
 });
 
+/* ───────────────── Ringkasan pasar (banyak sumber, bahasa awam) ───────────────── */
+const brief = briefLib.create({
+  env,
+  dataDir: DATA_DIR,
+  news: recentNews, // RSS yang sudah dibaca bot (banyak media), dikelompokkan per kejadian
+  peringatan: (teks) => notifyOwner(teks.slice(0, 1900)),
+  send: async (payload) => (await getTextChannel(String(env.BRIEF_CHANNEL_ID || '').trim(), 'BRIEF_CHANNEL_ID')).send(payload)
+});
+
+async function cmdBrief(i) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const keChannel = i.options.getString('tujuan') === 'channel';
+  if (keChannel && !brief.cfg.channelId) return i.editReply('Isi BRIEF_CHANNEL_ID di .env dulu, lalu Simpan & Jalankan ulang. Sementara itu pilih "Lihat dulu".');
+  const r = await brief.kirim(keChannel ? undefined : (payload) => i.editReply(payload));
+  if (keChannel) return i.editReply(`✅ Ringkasan terkirim ke <#${brief.cfg.channelId}> (${r.sumber.length} sumber data${r.ai ? '' : `, tanpa AI: ${r.catatan || 'tidak ada kunci Gemini'}`}).`);
+  return undefined;
+}
+
 const agoMenit = (t) => (t ? `${Math.round((Date.now() - t) / 60_000)} menit lalu` : 'belum pernah');
 
 async function cmdOtak(i) {
@@ -2822,6 +2841,8 @@ const commands = [
     .addSubcommand((s) => s.setName('off').setDescription('Jeda kiriman otomatis')),
   new SlashCommandBuilder().setName('riset').setDescription('Riset koin: baca berita & data (khusus owner)')
     .addStringOption((o) => o.setName('koin').setDescription('Simbol, contoh: SOL').setRequired(true).setMaxLength(20)),
+  new SlashCommandBuilder().setName('brief').setDescription('Ringkasan pasar dari banyak sumber, bahasa awam (khusus owner)')
+    .addStringOption((o) => o.setName('tujuan').setDescription('Kirim ke mana').addChoices({ name: 'Lihat dulu (hanya saya)', value: 'saya' }, { name: 'Kirim ke channel ringkasan', value: 'channel' })),
   new SlashCommandBuilder().setName('otak').setDescription('Atur gaya tulisan Gemini (khusus owner)')
     .addSubcommand((s) => s.setName('ajar').setDescription('Tambah aturan/pelajaran baru')
       .addStringOption((o) => o.setName('aturan').setDescription('Contoh: Pakai bahasa santai dan singkat').setRequired(true).setMaxLength(500)))
@@ -2854,6 +2875,7 @@ const HANDLERS = {
   web: cmdWeb,
   riset: cmdRiset,
   saluran: cmdSaluran,
+  brief: cmdBrief,
   otak: cmdOtak,
 };
 
@@ -2867,7 +2889,7 @@ async function registerCommands() {
 
 /* ───────────────────────── Event handler ───────────────────────── */
 
-const OWNER_ONLY = new Set(['backup', 'paket', 'bayar', 'laporan', 'web', 'saluran', 'otak', 'riset']);
+const OWNER_ONLY = new Set(['backup', 'paket', 'bayar', 'laporan', 'web', 'saluran', 'otak', 'riset', 'brief']);
 
 function isAllowed(i) {
   if (i.user.id === CFG.ownerId) return true;
@@ -2971,6 +2993,8 @@ client.once(Events.ClientReady, async (c) => {
   console.log(CFG.linkChannelId ? `🔗 Foto jadi link otomatis aktif di <#${CFG.linkChannelId}> (host: ${linkHost()}). /link juga bisa dipakai di mana saja.` : '🔗 /link aktif. Isi LINK_CHANNEL_ID kalau mau foto di satu channel otomatis dibalas link.');
 
   saluran.start();
+  brief.start();
+  console.log(brief.cfg.channelId ? `📊 Ringkasan pasar otomatis aktif di <#${brief.cfg.channelId}> (jam WIB: ${brief.cfg.jam.join(', ')}). /brief untuk kirim sekarang.` : '📊 /brief aktif. Isi BRIEF_CHANNEL_ID di .env supaya ringkasan terkirim otomatis (BRIEF_JAM, default 7 dan 19 WIB).');
   console.log('🔎 Saluran riset aktif (cek /saluran status).');
 });
 

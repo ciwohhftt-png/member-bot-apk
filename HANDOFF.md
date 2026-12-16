@@ -64,3 +64,10 @@ Build gagal: `gh run view --log-failed | tail -40`.
 - `/saluran kirim` menerima id agen atau nama saluran (agen yang paling lama menganggur di saluran itu). `/saluran status` menampilkan semua agen, channel, dan laporan masing-masing.
 - Kegagalan: owner dikabari maksimal sekali per jam; dua agen gagal beruntun menghentikan putaran sampai cek berikutnya (2 menit).
 - File diubah sejak member-bot-lengkap.zip: bot/saluran.js, bot/agen.js (baru), bot/sites.js, bot/png.js (baru), bot/index.js.
+
+## Ringkasan Pasar `/brief` (16 Des 2026)
+Jalur sederhana dan stabil di samping agen riset: `bot/brief.js`. Tanpa browser/foto: ambil data API gratis (CoinPaprika, CoinGecko, alternative.me Fear & Greed, DefiLlama stablecoin + fee, Bybit funding/OI) dan berita RSS yang sudah dibaca bot (dikelompokkan per kejadian: berapa media memuatnya). Cek silang mesin: harga BTC/ETH di 2 sumber (selisih >2% ditandai), berita ≥2 media.
+- Gemini menulis JSON (intinya, suasana, 3-4 sorotan: kejadian/artinya/pantau, berita, risiko) dari BAHAN saja. Pagar: tiap angka harus ada di BAHAN (`cekAngka`); 2x salah → versi cadangan tanpa AI (isi tetap dari data), jadi pesan selalu terkirim. Tanpa kunci Gemini pun jalan (cadangan).
+- Kurang dari 3 sumber terbaca → tidak dikirim, owner dikabari.
+- Env: `BRIEF_CHANNEL_ID` (wajib untuk otomatis), `BRIEF_JAM` (jam WIB, default `7,19`), `BRIEF_MODEL` (opsional). Perintah: `/brief tujuan:saya|channel` (owner).
+- Batasan: Bybit/CoinGecko/DefiLlama tidak bisa dijangkau dari sandbox, jadi bentuk JSON-nya dari dokumentasi (diuji dengan data tiruan); yang gagal dibaca dilewati dan ditulis di footer. Cek pertama di HP: `/brief` (lihat dulu), perhatikan footer "tidak terbaca".
