@@ -67,7 +67,9 @@ async function dataSitus(sym, nama, id) {
 
 async function baca(sym, nama, awal) {
   const hasil = awal.map((h, n) => ({ no: n + 1, ...h })), domain = new Set(awal.map((h) => new URL(h.url).hostname));
-  for (const q of [`${nama} ${sym} crypto news`, `${nama} ${sym} token unlock tokenomics`]) {
+  const tuju = 5; // cukup 5 situs berbeda; kalau belum, terus cari dengan kata kunci lain
+  for (const q of [`${nama} ${sym} crypto news`, `${nama} ${sym} token unlock tokenomics`, `${nama} ${sym} price analysis`, `${nama} ${sym} partnership upgrade roadmap`]) {
+    if (domain.size >= tuju) break;
     let links = [];
     try { links = await web.cari(q); } catch { continue; }
     let ambil = 0;
@@ -97,6 +99,8 @@ async function riset(koin, { env, aturan = [] }) {
   const web4 = await dataSitus(sym, data.nama || sym, data.id);
   const halaman = await baca(sym, data.nama || sym, web4.ok);
   if (!halaman.length) throw new Error('Tidak ada halaman yang berhasil dibaca. Coba lagi nanti.');
+  const utama = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return u; } };
+  const lemah = new Set(halaman.map((h) => utama(h.url))).size < 2; // semua bahan dari satu situs → jangan pura-pura sudah dicek silang
 
   const system = [
     'Kamu periset crypto. Jawab Bahasa Indonesia santai, pakai HANYA isi DATA dan HALAMAN.',
@@ -104,8 +108,10 @@ async function riset(koin, { env, aturan = [] }) {
     'Untuk angka pasar (harga, OI, funding, volume, likuidasi) utamakan halaman CoinGlass; fee/TVL/revenue dari DefiLlama atau Token Terminal; pemegang dan aliran dana dari Arkham. Tambahkan bagian **Data pasar** setelah **Proyek**.',
     'Jangan mengarang. Kalau tidak ada info, tulis "tidak ketemu". Beri nomor sumber [1] di tiap klaim.',
     'Waspadai artikel promosi, koin lain bersimbol sama, dan berita lama (sebut tanggalnya).',
+    'WAJIB cek silang: klaim penting baru boleh ditulis sebagai fakta kalau ada di minimal 2 situs BERBEDA. Klaim dari satu situs saja tulis sebagai "kata [n] saja, belum terkonfirmasi". Kalau dua sumber beda angka/versi, tulis dua-duanya beserta sumbernya, jangan pilih sendiri.',
+    'Tulis untuk member yang bukan ahli: kalimat pendek, istilah teknis (FDV, unlock, OI, funding) dijelaskan singkat sekali saja, angka diberi pembanding, tanpa kata hype.',
     'Ini bukan sinyal: jangan suruh beli/jual, jangan beri target harga.',
-    'Format: **Proyek** (2 kalimat), **Katalis**, **Tokenomics/unlock**, **Red flag**. Jangan memberi verdict. Maksimal 3500 karakter.',
+    'Format: **Intinya** (2 kalimat paling penting + kenapa peduli), **Proyek** (2 kalimat), **Katalis**, **Tokenomics/unlock**, **Red flag**, **Dicek silang** (mana yang dikonfirmasi lebih dari satu sumber, mana yang cuma satu sumber atau saling beda), **Yang bisa dipantau** (tanggal/level/data yang bisa dicek member sendiri). Jangan memberi verdict. Maksimal 3500 karakter.',
     aturan.length ? 'Aturan owner:\n' + aturan.join('\n') : ''
   ].join('\n');
 
@@ -124,7 +130,7 @@ async function riset(koin, { env, aturan = [] }) {
   const j = await res.json();
   const teks = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
   if (!teks) throw new Error('Gemini tidak membalas teks.');
-  return { sym, nama: data.nama || sym, terbaca: web4.ok.map((h) => h.label), gagal: web4.gagal, llama: web4.ok.find((h) => h.label === 'DefiLlama')?.url, teks, sumber: halaman.map(({ no, url }) => `[${no}] <${url}>`) };
+  return { sym, nama: data.nama || sym, terbaca: web4.ok.map((h) => h.label), gagal: lemah ? ['⚠️ semua bahan dari 1 situs, belum bisa dicek silang (anggap sementara)', ...web4.gagal] : web4.gagal, llama: web4.ok.find((h) => h.label === 'DefiLlama')?.url, teks, sumber: halaman.map(({ no, url }) => `[${no}] <${url}>`) };
 }
 
 module.exports = { riset };
